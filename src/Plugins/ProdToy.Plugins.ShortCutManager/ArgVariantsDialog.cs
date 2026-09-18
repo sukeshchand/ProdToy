@@ -85,7 +85,9 @@ class ArgVariantsDialog : Form
         addBtn.Click += (_, _) => AddNew();
         var editBtn = MakeSmallButton("✎ Edit", new Point(pad + 86, btnY));
         editBtn.Click += (_, _) => EditSelected();
-        var removeBtn = MakeSmallButton("🗑 Remove", new Point(pad + 172, btnY));
+        var cloneBtn = MakeSmallButton("⧉ Clone", new Point(pad + 172, btnY));
+        cloneBtn.Click += (_, _) => CloneSelected();
+        var removeBtn = MakeSmallButton("🗑 Remove", new Point(pad + 258, btnY));
         removeBtn.Click += (_, _) => RemoveSelected();
 
         var ok = new RoundedButton
@@ -197,6 +199,31 @@ class ArgVariantsDialog : Form
         _variants[vi] = edited;
         RefreshList();
         _list.Items[i].Selected = true;
+    }
+
+    /// <summary>Duplicate the selected set (Default included) into a new named
+    /// set — the editor opens pre-filled with the source's args and a unique
+    /// "&lt;name&gt; (copy)" suggestion so it can be adjusted before saving.</summary>
+    private void CloneSelected()
+    {
+        if (_list.SelectedIndices.Count == 0) return;
+        int i = _list.SelectedIndices[0];
+        var source = i == 0
+            ? new ArgVariant { Name = "Default", Args = _defaultArgs }
+            : _variants[i - 1];
+
+        var taken = TakenNames(exceptIndex: -1);
+        string baseName = $"{source.Name} (copy)";
+        string candidate = baseName;
+        int n = 2;
+        while (taken.Contains(candidate)) candidate = $"{baseName} {n++}";
+
+        var edited = ArgVariantEditDialog.Prompt(this, _theme, _profile, _shortcutName,
+            source with { Name = candidate }, taken, nameLocked: false);
+        if (edited == null) return;
+        _variants.Add(edited);
+        RefreshList();
+        _list.Items[^1].Selected = true;
     }
 
     private void RemoveSelected()
