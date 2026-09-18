@@ -278,8 +278,13 @@ class ShortcutEditForm : Form
             _argSetsBtn.Text = _argVariants.Count == 0 ? "Sets…" : $"Sets ({_argVariants.Count})…";
         _argSetsBtn.Click += (_, _) =>
         {
-            using var dlg = new ArgVariantsDialog(theme, _argVariants);
+            var prof = (_launchProfileCombo.SelectedIndex >= 0
+                && _launchProfileCombo.SelectedIndex < LaunchProfiles.All.Length)
+                ? LaunchProfiles.All[_launchProfileCombo.SelectedIndex]
+                : LaunchProfiles.Default;
+            using var dlg = new ArgVariantsDialog(theme, prof, _nameBox.Text, _argsBox.Text, _argVariants);
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            _argsBox.Text = dlg.DefaultArgs;    // Default row is the main Args field
             _argVariants = dlg.Variants;
             RefreshArgSetsBtn();
         };
@@ -1563,13 +1568,14 @@ class ShortcutEditForm : Form
         }
     }
 
-    private static readonly System.Text.RegularExpressions.Regex _renameRx =
+    // internal: shared with ArgVariantEditDialog so its chips behave identically.
+    internal static readonly System.Text.RegularExpressions.Regex _renameRx =
         new(@"""\s*/rename[^""]*""", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>Toggle a <c>"/rename &lt;name&gt;"</c> directive: remove it if present,
     /// else append one using the shortcut's current name (quoted so names with
     /// spaces work).</summary>
-    private static string ToggleRenameDirective(string? args, string? name)
+    internal static string ToggleRenameDirective(string? args, string? name)
     {
         string a = args ?? "";
         if (_renameRx.IsMatch(a))
@@ -1581,14 +1587,14 @@ class ShortcutEditForm : Form
         return norm.Length == 0 ? directive : norm + " " + directive;
     }
 
-    private static bool ArgsHasToken(string? args, string token)
+    internal static bool ArgsHasToken(string? args, string token)
     {
         string norm = " " + string.Join(" ", (args ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)) + " ";
         return norm.Contains(" " + token.Trim() + " ");
     }
 
     /// <summary>Add the token if absent, remove its (possibly multi-word) run if present.</summary>
-    private static string ToggleArgsToken(string? args, string token)
+    internal static string ToggleArgsToken(string? args, string token)
     {
         string norm = string.Join(" ", (args ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries));
         string t = token.Trim();
