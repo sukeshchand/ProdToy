@@ -296,11 +296,11 @@ sealed class ConsolidatedLauncherForm : Form
             row.Selected += () => _logTabs.FocusTab(s.Id);
             row.RefreshRequested += () => RefreshOne(s.Id);
             row.VariantChosen += cmd => OnVariantChosen(s.Id, cmd);
-            // Show the command up-front and offer alternative ways to run it
-            // (dotnet run ↔ dotnet watch ↔ Release) via the "Run as ▾" switcher.
+            // Show the command up-front and offer the shortcut's configured
+            // argument sets (Default + named) via the "Args ▾" picker.
             string baseCmd = ShortcutLauncher.BuildProfileCmdline(s);
             _activeCommand[s.Id] = baseCmd;
-            row.SetVariants(LaunchVariants.For(baseCmd));
+            row.SetVariants(BuildArgOptionVariants(s));
 
             // dotnet-only "clean bin/obj before run" toggle, persisted per shortcut.
             // With clean on, the shown/run command drops --no-build/--no-restore
@@ -1086,15 +1086,23 @@ sealed class ConsolidatedLauncherForm : Form
         return false;
     }
 
-    /// <summary>Launch a single shortcut row (RPC launcher_launch_one).</summary>
-    internal void RpcLaunchOne(string id) => LaunchOne(id, focus: false);
+    /// <summary>Launch a single shortcut row (RPC launcher_launch_one).
+    /// <paramref name="commandOverride"/> runs a specific argument set's
+    /// command instead of the default; null = the shortcut's Args.</summary>
+    internal void RpcLaunchOne(string id, string? commandOverride = null)
+        => LaunchOne(id, focus: false, commandOverride: commandOverride);
 
     /// <summary>Stop a single shortcut row (RPC launcher_stop_one). True when
     /// something was actually stopped.</summary>
     internal bool RpcStopOne(string id) => StopOne(id, silent: true);
 
-    /// <summary>Stop + relaunch a single shortcut row (RPC launcher_restart_one).</summary>
-    internal void RpcRestartOne(string id) => RestartOne(id);
+    /// <summary>Stop + relaunch a single shortcut row (RPC launcher_restart_one),
+    /// optionally under a specific argument set's command.</summary>
+    internal void RpcRestartOne(string id, string? commandOverride = null)
+    {
+        StopOne(id, silent: true);
+        LaunchOne(id, focus: false, commandOverride: commandOverride);
+    }
 
     /// <summary>Tail of a shortcut's console log for this launcher session
     /// (RPC launcher_logs). Null = no output tab exists for the shortcut yet.
@@ -1185,9 +1193,29 @@ sealed class ConsolidatedLauncherForm : Form
         return stopped;
     }
 
-    /// <summary>A "Run as ▾" variant was chosen on a row: stop whatever's running
-    /// for that shortcut (ours or external) and relaunch under the new command,
-    /// captured here. e.g. switch a running <c>dotnet run</c> to <c>dotnet watch</c>.</summary>
+    /// <summary>Builds the "Args ▾" picker entries for a row from the
+    /// shortcut's configured argument sets: Default (its Args field) plus each
+    /// named <see cref="ArgVariant"/>, rendered as full command lines. Empty
+    /// when no sets are configured, which hides the picker.</summary>
+    private static List<(string Label, string Command)> BuildArgOptionVariants(Shortcut s)
+    {
+        if (s.ArgVariants.Count == 0) return new();
+        var list = new List<(string, string)>
+        {
+            ("Default", ShortcutLauncher.BuildProfileCmdline(s)),
+        };
+        foreach (var v in s.ArgVariants)
+        {
+            if (string.IsNullOrWhiteSpace(v.Name)) continue;
+            list.Add((v.Name.Trim(), ShortcutLauncher.BuildProfileCmdline(s with { Args = v.Args })));
+        }
+        return list;
+    }
+
+    /// <summary>An "Args ▾" argument set was chosen on a row: stop whatever's
+    /// running for that shortcut (ours or external) and relaunch under the new
+    /// command, captured here. e.g. switch a running <c>dotnet run</c> to a
+    /// configured <c>dotnet watch run</c> set.</summary>
     private void OnVariantChosen(string id, string command)
     {
         var s = _shortcuts.FirstOrDefault(x => x.Id == id);
@@ -1751,11 +1779,11 @@ sealed class ConsolidatedRow : Panel
             ? "Open a preview pane — no Home/Status URL set, so type one in the address bar (or add a Home URL to the shortcut)"
             : $"Preview {previewUrl} in the side pane");
 
-        // "Run as ▾" variant switcher (hidden unless there are alternatives).
+        // "Args ▾" launch-options picker (hidden unless argument sets exist).
         _variantsMenu = new ContextMenuStrip { BackColor = theme.BgHeader, ForeColor = theme.TextPrimary };
         _variantsBtn = new RoundedButton
         {
-            Text = "Run as ▾",
+            Text = "Args ▾",
             Font = new Font("Segoe UI", 8f),
             Size = new Size(78, 22),
             FlatStyle = FlatStyle.Flat,
@@ -1850,7 +1878,7 @@ sealed class ConsolidatedRow : Panel
         Invalidate();
     }
 
-    /// <summary>Populate the "Run as ▾" alternatives; hidden when there's ≤1.</summary>
+    /// <summary>Populate the "Args ▾" launch options; hidden when there's ≤1.</summary>
     public void SetVariants(List<(string Label, string Command)> variants)
     {
         _variants = variants ?? new();

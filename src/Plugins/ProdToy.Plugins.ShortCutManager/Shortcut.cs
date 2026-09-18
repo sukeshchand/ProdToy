@@ -38,6 +38,21 @@ enum WtWindowTarget
 }
 
 /// <summary>
+/// One named alternate argument set for a shortcut. The shortcut's own
+/// <see cref="Shortcut.Args"/> is always the default; these are extra choices
+/// offered by the launch-options pickers (Shortcuts row "▾", Consolidated
+/// Launcher "Args ▾") — e.g. "watch" → "watch run", "Release" → "run -c Release".
+/// </summary>
+sealed record ArgVariant
+{
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = "";
+
+    [JsonPropertyName("args")]
+    public string Args { get; init; } = "";
+}
+
+/// <summary>
 /// A saved "launch a CLI in a specific project" shortcut. Persisted as JSON in
 /// the plugin's data directory (shortcuts.json). Fields are all back-compat —
 /// omitting any field in the JSON produces the default. JSON property names
@@ -161,6 +176,14 @@ sealed record Shortcut
     /// </summary>
     [JsonPropertyName("excludeFromConsolidated")]
     public bool ExcludeFromConsolidated { get; init; }
+
+    /// <summary>
+    /// Extra named argument sets offered by the launch-options pickers.
+    /// <see cref="Args"/> is always the default; empty list = no picker shown.
+    /// Existing JSON without this field loads as an empty list (back-compat).
+    /// </summary>
+    [JsonPropertyName("argVariants")]
+    public List<ArgVariant> ArgVariants { get; init; } = new();
 
     /// <summary>
     /// When true, the plugin registers a Windows Explorer right-click verb

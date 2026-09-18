@@ -140,22 +140,49 @@ static class LauncherRpc
             await Task.Delay(4000);
         if (form.IsDisposed) return Fail("Launcher window was closed while the command ran.");
 
+        // Optional argument set ("argsSet"): run a named ArgVariant's command
+        // instead of the shortcut's default Args.
+        var (cmdOverride, setError) = ResolveArgsSetCommand(s, cmd.PayloadJson);
+        if (setError != null) return Fail(setError);
+        string setSuffix = cmdOverride == null ? "" : $" (args set '{ParseString(cmd.PayloadJson, "argsSet")}')";
+
         switch (verb)
         {
             case "launch-one":
-                form.RpcLaunchOne(s.Id);
-                return Ok($"Launch started for '{s.Name}' in '{display}'. Poll launcher_status for progress.");
+                form.RpcLaunchOne(s.Id, cmdOverride);
+                return Ok($"Launch started for '{s.Name}'{setSuffix} in '{display}'. Poll launcher_status for progress.");
             case "stop-one":
             {
                 bool stopped = form.RpcStopOne(s.Id);
                 return Ok(stopped ? $"Stopped '{s.Name}'." : $"'{s.Name}' had nothing running to stop.");
             }
             case "restart-one":
-                form.RpcRestartOne(s.Id);
-                return Ok($"Restart started for '{s.Name}' in '{display}'. Poll launcher_status for progress.");
+                form.RpcRestartOne(s.Id, cmdOverride);
+                return Ok($"Restart started for '{s.Name}'{setSuffix} in '{display}'. Poll launcher_status for progress.");
             default:
                 return Fail($"Unknown row verb '{verb}'.");
         }
+    }
+
+    /// <summary>Maps an optional payload "argsSet" name to a full command line
+    /// built from that <see cref="ArgVariant"/>. (null, null) = default args.</summary>
+    private static (string? Command, string? Error) ResolveArgsSetCommand(Shortcut s, string? payloadJson)
+    {
+        string? set = ParseString(payloadJson, "argsSet");
+        if (string.IsNullOrWhiteSpace(set)
+            || string.Equals(set, "default", StringComparison.OrdinalIgnoreCase))
+            return (null, null);
+
+        var v = s.ArgVariants.FirstOrDefault(x =>
+            string.Equals(x.Name, set, StringComparison.OrdinalIgnoreCase));
+        if (v == null)
+        {
+            string available = s.ArgVariants.Count == 0
+                ? "Default"
+                : "Default, " + string.Join(", ", s.ArgVariants.Select(x => x.Name));
+            return (null, $"No argument set '{set}' on '{s.Name}'. Available: {available}.");
+        }
+        return (ShortcutLauncher.BuildProfileCmdline(s with { Args = v.Args }), null);
     }
 
     /// <summary>Find one Consolidated-eligible shortcut by name or id,

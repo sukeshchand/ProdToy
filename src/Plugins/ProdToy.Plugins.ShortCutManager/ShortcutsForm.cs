@@ -470,6 +470,7 @@ class ShortcutsForm : Form
                 row.RowClicked += id => ToggleExpand(id);
                 row.RowDoubleClicked += id => Edit(id);
                 row.LaunchRequested += id => Launch(id);
+                row.LaunchWithArgsRequested += (id, args) => LaunchWithArgs(id, args);
                 row.ContextActionRequested += (id, anchor) => ShowRowMenu(id, anchor);
                 _listPanel.Controls.Add(row);
             }
@@ -899,6 +900,22 @@ class ShortcutsForm : Form
     {
         var cur = ShortcutStore.Get(id);
         if (cur == null) return;
+        LaunchCore(cur);
+    }
+
+    /// <summary>Launch with a chosen argument set from the launch-options
+    /// picker (the ▾ next to the row's Launch button). The stored shortcut is
+    /// untouched — the args override applies to this run only.</summary>
+    private void LaunchWithArgs(string id, string args)
+    {
+        var cur = ShortcutStore.Get(id);
+        if (cur == null) return;
+        LaunchCore(cur with { Args = args });
+    }
+
+    private void LaunchCore(Shortcut cur)
+    {
+        string id = cur.Id;
 
         // URL shortcut → open in the in-app WebView2 preview (not a terminal).
         if (ShortcutLauncher.IsUrl(cur))
@@ -955,6 +972,22 @@ class ShortcutsForm : Form
         if (cur == null) return;
         var menu = new ContextMenuStrip { BackColor = _theme.BgHeader, ForeColor = _theme.TextPrimary };
         menu.Items.Add("Launch", null, (_, _) => Launch(id));
+        if (cur.ArgVariants.Count > 0)
+        {
+            var withMenu = new ToolStripMenuItem("Launch with");
+            var defItem = new ToolStripMenuItem("Default");
+            defItem.Click += (_, _) => Launch(id);
+            withMenu.DropDownItems.Add(defItem);
+            foreach (var v in cur.ArgVariants)
+            {
+                if (string.IsNullOrWhiteSpace(v.Name)) continue;
+                string args = v.Args;
+                var item = new ToolStripMenuItem(v.Name);
+                item.Click += (_, _) => LaunchWithArgs(id, args);
+                withMenu.DropDownItems.Add(item);
+            }
+            menu.Items.Add(withMenu);
+        }
         menu.Items.Add("Edit…", null, (_, _) => Edit(id));
         menu.Items.Add("Duplicate", null, (_, _) => Duplicate(id));
         menu.Items.Add(new ToolStripSeparator());
@@ -1050,6 +1083,7 @@ class ShortcutRow : Panel
     private Shortcut _shortcut;
     private readonly PluginTheme _theme;
     private readonly RoundedButton _launchBtn;
+    private readonly RoundedButton _launchOptionsBtn;
     private readonly Button _menuBtn;
     private bool _expanded;
     private bool _hover;
@@ -1059,6 +1093,7 @@ class ShortcutRow : Panel
     public event Action<string>? RowClicked;
     public event Action<string>? RowDoubleClicked;
     public event Action<string>? LaunchRequested;
+    public event Action<string, string>? LaunchWithArgsRequested;   // (id, args) — a picked argument set
     public event Action<string, Control>? ContextActionRequested;
 
     public bool Expanded
@@ -1076,8 +1111,41 @@ class ShortcutRow : Panel
     public void UpdateEntry(Shortcut s)
     {
         _shortcut = s;
+        if (_launchOptionsBtn != null)
+        {
+            _launchOptionsBtn.Visible = s.ArgVariants.Count > 0;
+            PerformLayout();
+            OnResize(EventArgs.Empty);
+        }
         Invalidate();
     }
+
+    /// <summary>Menu of Default + every configured argument set; clicking one
+    /// launches with that set (this run only).</summary>
+    private void ShowLaunchOptionsMenu()
+    {
+        var menu = new ContextMenuStrip { BackColor = _theme.BgHeader, ForeColor = _theme.TextPrimary };
+        string id = _shortcut.Id;
+
+        var def = new ToolStripMenuItem($"Default — {Truncate(_shortcut.Args, 60)}")
+        { ForeColor = _theme.TextPrimary };
+        def.Click += (_, _) => LaunchRequested?.Invoke(id);
+        menu.Items.Add(def);
+
+        foreach (var v in _shortcut.ArgVariants)
+        {
+            if (string.IsNullOrWhiteSpace(v.Name)) continue;
+            string args = v.Args;
+            var item = new ToolStripMenuItem($"{v.Name} — {Truncate(args, 60)}")
+            { ForeColor = _theme.TextPrimary };
+            item.Click += (_, _) => LaunchWithArgsRequested?.Invoke(id, args);
+            menu.Items.Add(item);
+        }
+        menu.Show(_launchOptionsBtn, new Point(0, _launchOptionsBtn.Height));
+    }
+
+    private static string Truncate(string s, int max) =>
+        string.IsNullOrEmpty(s) ? "(no args)" : (s.Length <= max ? s : s[..max] + "…");
 
     public ShortcutRow(Shortcut s, PluginTheme theme)
     {
@@ -1103,6 +1171,25 @@ class ShortcutRow : Panel
         _launchBtn.FlatAppearance.MouseOverBackColor = theme.PrimaryLight;
         _launchBtn.Click += (_, _) => LaunchRequested?.Invoke(_shortcut.Id);
         Controls.Add(_launchBtn);
+
+        // Launch-options picker: only shown when the shortcut has extra
+        // argument sets configured. Lists Default + each named set.
+        _launchOptionsBtn = new RoundedButton
+        {
+            Text = "▾",
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            Size = new Size(26, 32),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = theme.PrimaryDim,
+            ForeColor = theme.TextPrimary,
+            Cursor = Cursors.Hand,
+            TabStop = false,
+            Visible = s.ArgVariants.Count > 0,
+        };
+        _launchOptionsBtn.FlatAppearance.BorderSize = 0;
+        _launchOptionsBtn.FlatAppearance.MouseOverBackColor = theme.PrimaryLight;
+        _launchOptionsBtn.Click += (_, _) => ShowLaunchOptionsMenu();
+        Controls.Add(_launchOptionsBtn);
 
         _menuBtn = new Button
         {
@@ -1131,9 +1218,15 @@ class ShortcutRow : Panel
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
-        if (_launchBtn == null || _menuBtn == null) return;
+        if (_launchBtn == null || _menuBtn == null || _launchOptionsBtn == null) return;
         _menuBtn.Location = new Point(Width - _menuBtn.Width - 10, 20);
-        _launchBtn.Location = new Point(Width - _menuBtn.Width - 10 - _launchBtn.Width - 6, 20);
+        int launchRight = Width - _menuBtn.Width - 10 - 6;
+        if (_launchOptionsBtn.Visible)
+        {
+            _launchOptionsBtn.Location = new Point(launchRight - _launchOptionsBtn.Width, 20);
+            launchRight = _launchOptionsBtn.Left - 2;
+        }
+        _launchBtn.Location = new Point(launchRight - _launchBtn.Width, 20);
     }
 
     protected override void OnPaint(PaintEventArgs e)

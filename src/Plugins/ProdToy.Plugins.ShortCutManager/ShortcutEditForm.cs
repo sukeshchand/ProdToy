@@ -24,6 +24,8 @@ class ShortcutEditForm : Form
     private readonly ComboBox _launchProfileCombo;
     private readonly Label _argsLabel;
     private readonly Label _argsHintLabel;
+    private readonly RoundedButton _argSetsBtn;
+    private List<ArgVariant> _argVariants = new();
     private readonly ComboBox _launcherCombo;
     private readonly ComboBox _windowTargetCombo;
     private readonly TextBox _tabGroupBox;
@@ -253,8 +255,36 @@ class ShortcutEditForm : Form
         y = AddSection("COMMAND", y);
 
         _argsLabel = AddLabel($"{initialProfile.DisplayName} args", pad, y);
-        _argsBox = MakeTextBox(inputX, y, inputW);
+        _argsBox = MakeTextBox(inputX, y, inputW - 104);
         _argsBox.Text = existing?.Args ?? initialProfile.DefaultArgs;
+
+        // Extra named argument sets, offered by the launch-options pickers.
+        // This Args box is always the "Default" set; the button manages the rest.
+        _argVariants = existing?.ArgVariants.Select(v => v with { }).ToList() ?? new();
+        _argSetsBtn = new RoundedButton
+        {
+            Font = new Font("Segoe UI", 9f),
+            Size = new Size(96, 27),
+            Location = new Point(inputX + inputW - 96, y),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = theme.PrimaryDim,
+            ForeColor = theme.TextPrimary,
+            Cursor = Cursors.Hand,
+            TabStop = false,
+        };
+        _argSetsBtn.FlatAppearance.BorderSize = 0;
+        _argSetsBtn.FlatAppearance.MouseOverBackColor = theme.PrimaryLight;
+        void RefreshArgSetsBtn() =>
+            _argSetsBtn.Text = _argVariants.Count == 0 ? "Sets…" : $"Sets ({_argVariants.Count})…";
+        _argSetsBtn.Click += (_, _) =>
+        {
+            using var dlg = new ArgVariantsDialog(theme, _argVariants);
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            _argVariants = dlg.Variants;
+            RefreshArgSetsBtn();
+        };
+        RefreshArgSetsBtn();
+        _host.Controls.Add(_argSetsBtn);
         y += 34;
 
         _argsHintLabel = new Label
@@ -1124,6 +1154,7 @@ class ShortcutEditForm : Form
                 : LaunchProfiles.Default.Id,
             WorkingDirectory = _dirBox.Text.Trim(),
             Args = _argsBox.Text.Trim(),
+            ArgVariants = _argVariants,
             SetupSteps = _setupStepsBox.Text,
             Shell = _shellCombo.SelectedIndex == 1 ? LaunchShell.PowerShell : LaunchShell.Cmd,
             WtProfile = _profileCombo.Text.Trim(),

@@ -23,6 +23,18 @@ static class ShortcutMcpTools
     private static readonly (string Name, string Type, string Desc, bool Required) NameArg =
         ("name", "string", "The shortcut's name (or id).", true);
 
+    private static readonly (string Name, string Type, string Desc, bool Required) ArgsSetArg =
+        ("argsSet", "string",
+         "Name of a configured argument set to launch with (see argVariants in shortcut_list). " +
+         "Omit or \"Default\" = the shortcut's normal args.", false);
+
+    // Rendered as an array of {name, args} objects by Schema().
+    private static readonly (string Name, string Type, string Desc, bool Required) ArgVariantsArg =
+        ("argVariants", "variants",
+         "Extra named argument sets offered by the launch-options pickers, e.g. " +
+         "[{\"name\":\"watch\",\"args\":\"watch run\"},{\"name\":\"Release\",\"args\":\"run -c Release\"}]. " +
+         "The shortcut's args field is always the \"Default\" set.", false);
+
     public static List<IDisposable> RegisterAll(IPluginContext ctx)
     {
         var host = ctx.Host;
@@ -66,7 +78,7 @@ static class ShortcutMcpTools
             // ── Consolidated Launcher: single row ──
             host.RegisterMcpTool(new McpTool("launcher_launch_one",
                 "Launch a single shortcut in the Consolidated Launcher (a unique shortcut name needs no folder).",
-                Schema(NameArg, FolderArg), LauncherSection),
+                Schema(NameArg, ArgsSetArg, FolderArg), LauncherSection),
                 cmd => LauncherRpc.HandleAsync(ctx, "launch-one", cmd)),
 
             host.RegisterMcpTool(new McpTool("launcher_stop_one",
@@ -78,7 +90,7 @@ static class ShortcutMcpTools
             host.RegisterMcpTool(new McpTool("launcher_restart_one",
                 "Stop then relaunch a single shortcut in the Consolidated Launcher. Use after editing only that " +
                 "app's code.",
-                Schema(NameArg, FolderArg), LauncherSection,
+                Schema(NameArg, ArgsSetArg, FolderArg), LauncherSection,
                 "Asynchronous — poll launcher_status."),
                 cmd => LauncherRpc.HandleAsync(ctx, "restart-one", cmd)),
 
@@ -95,7 +107,7 @@ static class ShortcutMcpTools
             // ── Saved shortcuts (any profile) ──
             host.RegisterMcpTool(new McpTool("shortcut_list",
                 "List the user's saved ProdToy shortcuts (all profiles — terminal commands, URLs, Visual Studio " +
-                "solutions) with folder, profile, command, working directory, URLs, and flags.",
+                "solutions) with folder, profile, command, working directory, URLs, flags, and argument sets.",
                 Schema(("folder", "string", "Only list this folder (full path or leaf name).", false)),
                 ShortcutSection),
                 ShortcutRpc.ListAsync),
@@ -103,7 +115,8 @@ static class ShortcutMcpTools
             host.RegisterMcpTool(new McpTool("shortcut_launch",
                 "Launch any saved shortcut exactly as its Launch button would: terminal profiles open Windows " +
                 "Terminal/cmd, URL profiles open the browser, solution profiles open Visual Studio.",
-                Schema(NameArg, ("folder", "string", "Disambiguate when the name exists in several folders.", false)),
+                Schema(NameArg, ArgsSetArg,
+                    ("folder", "string", "Disambiguate when the name exists in several folders.", false)),
                 ShortcutSection),
                 ShortcutRpc.LaunchAsync),
 
@@ -113,10 +126,32 @@ static class ShortcutMcpTools
                     ("profile", "string", "Launch profile id (default \"custom\"). Common: claude, custom, vssln, url.", false),
                     ("args", "string", "Profile arguments: the command line (custom), CLI args (claude; default \"--permission-mode auto --continue\"), URL (url), or .sln path (vssln).", false),
                     ("workingDirectory", "string", "Required for terminal profiles; the directory to run in.", false),
-                    ("folder", "string", "Folder path to file it under (created if new). Default: root.", false)),
+                    ("folder", "string", "Folder path to file it under (created if new). Default: root.", false),
+                    ArgVariantsArg),
                 ShortcutSection,
                 "Fails when a shortcut with the same name already exists in the target folder."),
                 ShortcutRpc.CreateAsync),
+
+            host.RegisterMcpTool(new McpTool("shortcut_update",
+                "Edit an existing shortcut: rename, change args/working directory/profile, move to another " +
+                "folder, set status/home URLs, notes, launcher flags, or replace its argument sets. Only the " +
+                "fields you pass change.",
+                Schema(NameArg,
+                    ("newName", "string", "Rename the shortcut.", false),
+                    ("profile", "string", "Change the launch profile id.", false),
+                    ("args", "string", "New default arguments (the \"Default\" launch option).", false),
+                    ("workingDirectory", "string", "New working directory (must exist).", false),
+                    ("folder", "string", "Move to this folder path (created if new; empty string = root).", false),
+                    ("setupSteps", "string", "Shell lines run before the command (one per line).", false),
+                    ("statusUrl", "string", "Health-probe URL for the Consolidated Launcher.", false),
+                    ("homeUrl", "string", "Home/landing URL opened in the preview.", false),
+                    ("notes", "string", "Free-text notes.", false),
+                    ("keepRunningOnStopAll", "boolean", "Skip this shortcut on Stop All.", false),
+                    ("ignoreInConsolidated", "boolean", "Hide this shortcut from the Consolidated Launcher.", false),
+                    ArgVariantsArg),
+                ShortcutSection,
+                "argVariants replaces the entire list — pass every set you want to keep; [] clears them."),
+                ShortcutRpc.UpdateAsync),
 
             host.RegisterMcpTool(new McpTool("shortcut_delete",
                 "Delete a saved shortcut by name (or id). Permanent — confirm with the user before deleting " +
@@ -134,7 +169,25 @@ static class ShortcutMcpTools
         var required = new JsonArray();
         foreach (var p in props)
         {
-            properties[p.Name] = new JsonObject { ["type"] = p.Type, ["description"] = p.Desc };
+            // Pseudo-type "variants" → array of {name, args} objects (ArgVariantsArg).
+            JsonObject prop = p.Type == "variants"
+                ? new JsonObject
+                {
+                    ["type"] = "array",
+                    ["description"] = p.Desc,
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject
+                        {
+                            ["name"] = new JsonObject { ["type"] = "string" },
+                            ["args"] = new JsonObject { ["type"] = "string" },
+                        },
+                        ["required"] = new JsonArray("name"),
+                    },
+                }
+                : new JsonObject { ["type"] = p.Type, ["description"] = p.Desc };
+            properties[p.Name] = prop;
             if (p.Required) required.Add(p.Name);
         }
         return new JsonObject

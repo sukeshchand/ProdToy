@@ -173,8 +173,10 @@ fetches everything live — new plugin tools appear everywhere automatically.
 
 Current tools — ShortCutManager (`ShortcutMcpTools.cs`, `LauncherRpc.cs`,
 `ShortcutRpc.cs`): `launcher_restart_all/launch_all/stop_all/status/folders`,
-`launcher_launch_one/stop_one/restart_one`, `launcher_logs`,
-`shortcut_list/launch/create/delete`. Alarm (`AlarmMcpTools.cs`):
+`launcher_launch_one/stop_one/restart_one` (both take an optional `argsSet`),
+`launcher_logs`, `shortcut_list/launch/create/update/delete` (shortcuts carry
+named argument sets — `ArgVariant` — surfaced as launch-options pickers in the
+UI and as `argsSet`/`argVariants` in these tools). Alarm (`AlarmMcpTools.cs`):
 `alarm_list/create/update/delete/pause/resume/snooze/history`. Screenshot
 (`ScreenshotMcpTools.cs`): `screenshot_capture/list`. ClaudeIntegration
 (`ClaudeMcpTools.cs`): `notify`, `history_search`. Host: `app_info`, `help`.
