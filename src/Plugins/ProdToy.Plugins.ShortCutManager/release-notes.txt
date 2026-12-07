@@ -1,3 +1,14 @@
+Agents message each other through the terminal tabs
+  - Four new tools for agents (MCP): launcher_terminal_list, launcher_terminal_send, launcher_terminal_read and launcher_terminal_wait. An agent in one terminal tab can send a text to another, read its screen and wait until it is done - no more copying text from one window to the other by hand.
+  - Off until you switch it on: "Agents may message terminals" in the Consolidated Launcher. Off, the four tools refuse and do nothing.
+  - Every message arrives inside a tag that names the sending terminal; ProdToy fills it in, the sender cannot. A call from outside a terminal tab is marked "outside".
+  - A message is typed in only when the target stands at its normal input line - never while it shows a permission question, a yes / no question or a menu (those stay yours to answer). When that is not known for sure, nothing is typed in.
+  - Your typing wins: while you have an unfinished line in the target, a message waits up to 60 seconds, then it is typed in or the tool says "not delivered".
+  - A message of several lines arrives as one block, never line by line. Limits: 8000 characters for a message; a read gives at most 400 lines.
+  - Per shortcut: "Takes messages" (Yes by default) on the Command && Terminal page. No = never sent to and never read.
+  - Each Claude terminal tab and its row show a small mark: working, waiting for you, done.
+  - Each delivery writes one line in the Launcher tab: time, from, to, size - never the text. Nothing sent or read is stored.
+
 Terminal tabs in the Consolidated Launcher
   - A terminal shortcut has a new "Runs in" choice (Command && Terminal page): Log (captured lines, as before), Terminal tab, or Outside window. A shortcut saved earlier stays on Log until you switch it.
   - Terminal tab: Run opens a real terminal in a tab on the right side, beside the browser tabs, with the shortcut's folder, set-up steps, command and arguments. Colours, typing, arrow keys, Esc, Ctrl+C, Shift+Enter (a new line), copy and paste, mouse-wheel scroll back; the size follows the pane. It can sit in a split beside a browser pane.

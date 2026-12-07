@@ -38,6 +38,16 @@ static class TermProtocol
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    /// <summary>The environment variable each terminal's program gets: a secret
+    /// of that terminal only. Whatever runs inside it (an agent's tool server,
+    /// its hooks) inherits it, so the holder knows which terminal a request
+    /// comes from without trusting a name the caller chose.</summary>
+    public const string TerminalEnvVar = "PRODTOY_TERMINAL";
+
+    /// <summary>The marks of a bracketed paste: a program that switched it on
+    /// (<c>ESC [ ? 2004 h</c>) takes the text between them as one block.</summary>
+    public const string PasteStart = "\u001b[200~", PasteEnd = "\u001b[201~";
+
     /// <summary>The pipe of one Windows user. The SID keeps two users on the
     /// same PC apart; the pipe itself is opened for the current user only.</summary>
     public static string PipeNameFor(string userSid) => "ProdToy.TermHost." + userSid;
@@ -140,6 +150,26 @@ static class TermProtocol
     }
 }
 
+/// <summary>Text that is typed into another terminal: line breaks become one
+/// kind (\n), tabs stay, every other control character - ESC first of all - is
+/// removed, so a message can never end its paste block early or press a key.</summary>
+static class TermText
+{
+    public static string Clean(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        var sb = new StringBuilder(text.Length);
+        string s = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        foreach (char c in s)
+        {
+            if (c == '\n' || c == '\t') sb.Append(c);
+            else if (char.IsControl(c) || c is '\u2028' or '\u2029' or '\u0085') continue;
+            else sb.Append(c);
+        }
+        return sb.ToString();
+    }
+}
+
 /// <summary>The frame types. Numbers are fixed for ever; add, never reuse.</summary>
 enum TermMsg : byte
 {
@@ -163,6 +193,14 @@ enum TermMsg : byte
     Output = 30,
     Input = 31,
     Exited = 32,
+
+    // Messages between terminals (agents): who is asking, a marked delivery, a read of the kept output.
+    WhoIs = 40,
+    WhoIsResult = 41,
+    Deliver = 42,
+    Delivered = 43,
+    Tail = 44,
+    TailResult = 45,
 }
 
 sealed record TermHello(int Protocol, string App);
@@ -199,7 +237,37 @@ sealed record TermInfo(
     int? ExitCode,
     int Cols,
     int Rows,
-    string? Group = null);
+    string? Group = null)
+{
+    /// <summary>When a person last typed into it (a key from a viewer); null =
+    /// never, or an older holder that does not say.</summary>
+    public DateTime? LastInputUtc { get; init; }
+
+    /// <summary>The program asked for bracketed paste (a pasted block stays one
+    /// block). Null = an older holder that does not say.</summary>
+    public bool? BracketedPaste { get; init; }
+}
+
+/// <summary>Which terminal holds this secret (the value of
+/// <see cref="TermProtocol.TerminalEnvVar"/> a caller inherited).</summary>
+sealed record TermWhoIs(int RequestId, string Secret);
+
+/// <summary>The terminal of the secret; 0 = none.</summary>
+sealed record TermWhoIsResult(int RequestId, int Id);
+
+/// <summary>
+/// Types <see cref="Text"/> into a terminal as one bracketed paste and then
+/// presses Enter - only when no person typed into it after
+/// <see cref="IdleSinceUtc"/> (the person's unfinished line wins).
+/// </summary>
+sealed record TermDeliver(int RequestId, int Id, string Text, DateTime IdleSinceUtc);
+
+/// <summary>Delivered, or why not (<see cref="Reason"/>: typing, ended,
+/// no-paste, not-found).</summary>
+sealed record TermDelivered(int RequestId, int Id, bool Done, string Reason);
+
+/// <summary>The kept output of a terminal (raw bytes, base64), with its size.</summary>
+sealed record TermTailResult(int RequestId, int Id, string Data, int Cols, int Rows);
 
 sealed record TermListResult(int RequestId, List<TermInfo> Terminals);
 

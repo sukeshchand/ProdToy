@@ -272,7 +272,54 @@ sealed class HolderServer
 
                 case TermMsg.Input:
                     if (TermProtocol.TryReadData(payload, out int inputId, out var data))
-                        _server.Find(inputId)?.Write(data);
+                        _server.Find(inputId)?.WriteFromPerson(data);
+                    break;
+
+                case TermMsg.WhoIs:
+                    if (TermProtocol.Read<TermWhoIs>(payload) is { } who)
+                    {
+                        int found = 0;
+                        if (!string.IsNullOrEmpty(who.Secret))
+                        {
+                            lock (_server._gate)
+                                found = _server._terminals.Values.FirstOrDefault(t => t.Running
+                                    && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                                        System.Text.Encoding.ASCII.GetBytes(t.Secret), System.Text.Encoding.ASCII.GetBytes(who.Secret)))?.Id ?? 0;
+                        }
+                        Send(TermProtocol.Frame(TermMsg.WhoIsResult, new TermWhoIsResult(who.RequestId, found)));
+                    }
+                    break;
+
+                case TermMsg.Deliver:
+                    if (TermProtocol.Read<TermDeliver>(payload) is { } deliver)
+                    {
+                        var target = _server.Find(deliver.Id);
+                        if (target == null)
+                        {
+                            Send(TermProtocol.Frame(TermMsg.Delivered, new TermDelivered(deliver.RequestId, deliver.Id, false, "not-found")));
+                            break;
+                        }
+                        // Off the read loop: the delivery pauses before its Enter.
+                        _ = Task.Run(() =>
+                        {
+                            var (done, reason) = target.Deliver(deliver.Text ?? "", deliver.IdleSinceUtc);
+                            Send(TermProtocol.Frame(TermMsg.Delivered, new TermDelivered(deliver.RequestId, deliver.Id, done, reason)));
+                        });
+                    }
+                    break;
+
+                case TermMsg.Tail:
+                    if (TermProtocol.Read<TermRequest>(payload) is { } tailAsk)
+                    {
+                        var held = _server.Find(tailAsk.Id);
+                        if (held == null)
+                        {
+                            Send(TermProtocol.Frame(TermMsg.Error, new TermError(tailAsk.RequestId, "No such terminal.")));
+                            break;
+                        }
+                        held.WithTail(tail => Send(TermProtocol.Frame(TermMsg.TailResult,
+                            new TermTailResult(tailAsk.RequestId, held.Id, Convert.ToBase64String(tail), held.Cols, held.Rows))));
+                    }
                     break;
 
                 case TermMsg.End:

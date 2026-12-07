@@ -150,6 +150,12 @@ static class Program
             && File.Exists(envelopePayloadFile) && IsPathSafe(envelopePayloadFile))
         {
             payloadJson = File.ReadAllText(envelopePayloadFile, Encoding.UTF8);
+            // A terminal tab's state hook writes one file per call: read once, then gone.
+            if (Path.GetFileName(envelopePayloadFile).StartsWith("prodtoy_state_", StringComparison.OrdinalIgnoreCase))
+            {
+                try { File.Delete(envelopePayloadFile); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("state payload file: " + ex.Message); }
+            }
         }
 
         using var envelopeMutex = new Mutex(true, MutexName, out bool isFirstForEnvelope);

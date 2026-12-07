@@ -14,6 +14,21 @@ static class ShortcutMcpTools
 {
     private const string LauncherSection = "Consolidated Launcher";
     private const string ShortcutSection = "Shortcuts";
+    private const string MessagesSection = "Terminal tabs: agent messages";
+
+    private static readonly (string Name, string Type, string Desc, bool Required) TargetArg =
+        ("target", "string", "The terminal tab: its shortcut's name (or id), as launcher_terminal_list shows it.", true);
+
+    /// <summary>The rules every agent must know (point B of the feature): in the help of all four tools.</summary>
+    private const string MessageRules =
+        "Rules: (1) Every sent text arrives inside a tag that names the sending terminal - ProdToy fills it, never the caller; " +
+        "a call from outside a terminal tab is marked \"outside\". (2) A person's typing wins: while the person has an unfinished " +
+        "line in the target, the message waits up to 60 s, then it is delivered or the tool answers \"not delivered\". " +
+        "(3) A message is delivered ONLY when the target stands at its normal input line - NEVER while it shows a permission " +
+        "question, a yes / no question or a menu (those are answered by a person only); when the state is not known for sure, " +
+        "nothing is delivered. (4) Switched off by default: \"Agents may message terminals\" in the Consolidated Launcher; a " +
+        "shortcut set to \"Takes messages: No\" is never sent to or read. (5) Nothing sent or read is stored; the Launcher tab " +
+        "gets one line per delivery (time, from, to, size).";
 
     private static readonly (string Name, string Type, string Desc, bool Required) FolderArg =
         ("folder", "string",
@@ -159,6 +174,38 @@ static class ShortcutMcpTools
                 Schema(NameArg, ("folder", "string", "Disambiguate when the name exists in several folders.", false)),
                 ShortcutSection),
                 ShortcutRpc.DeleteAsync),
+
+            // ── Terminal tabs: agents message each other (send / read / wait, plus list) ──
+            host.RegisterMcpTool(new McpTool("launcher_terminal_list",
+                "List the terminal tabs that run in ProdToy's terminal holder - name, folder, state (working / waiting for you / " +
+                "done / ended), pid, uptime, and whether each takes messages. Call it first to know whom you can reach.",
+                Schema(), MessagesSection, MessageRules),
+                Terminal.AgentMessenger.ListAsync),
+
+            host.RegisterMcpTool(new McpTool("launcher_terminal_send",
+                $"Send a text to another terminal tab (an agent there gets it as its next prompt). It arrives as one block inside a " +
+                $"tag that names you, then Enter. At most {Terminal.AgentMessageRules.SendMax} characters. Delivered only when the " +
+                "target stands at its input line; afterwards call launcher_terminal_wait instead of asking \"are you done?\" in a loop.",
+                Schema(TargetArg, ("text", "string", "The message (several lines arrive as one block).", true)),
+                MessagesSection, MessageRules),
+                Terminal.AgentMessenger.SendAsync),
+
+            host.RegisterMcpTool(new McpTool("launcher_terminal_read",
+                $"Read the last lines of another terminal tab's screen and scroll back as plain text (no colours). Default " +
+                $"{Terminal.AgentMessageRules.ReadDefaultLines} lines, at most {Terminal.AgentMessageRules.ReadMaxLines} lines / " +
+                $"{Terminal.AgentMessageRules.ReadMaxChars} characters. Works also when its tab is not open in the window.",
+                Schema(TargetArg, ("lines", "integer", "How many of the last lines (default 100, max 400).", false)),
+                MessagesSection, MessageRules),
+                Terminal.AgentMessenger.ReadAsync),
+
+            host.RegisterMcpTool(new McpTool("launcher_terminal_wait",
+                $"Wait until another terminal tab is done (back at its input line), waits for a person (a permission or a question), " +
+                $"or ended - or until the timeout (default {Terminal.AgentMessageRules.WaitDefaultSeconds} s, max " +
+                $"{Terminal.AgentMessageRules.WaitMaxSeconds} s). Returns the state and the reason; a state of a non-Claude terminal " +
+                "is only a guess (a quiet screen) and says so.",
+                Schema(TargetArg, ("seconds", "integer", "Timeout in seconds (default 300, max 600).", false)),
+                MessagesSection, MessageRules),
+                Terminal.AgentMessenger.WaitAsync),
         };
         return regs;
     }

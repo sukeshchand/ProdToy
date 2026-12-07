@@ -221,6 +221,14 @@ sealed class ConsolidatedBrowserTabs : UserControl
         return pane;
     }
 
+    /// <summary>A small state mark in front of a terminal tab's name ("" = none).</summary>
+    public void SetTabMark(string key, string name, string mark)
+    {
+        if (!_tabsByKey.TryGetValue(key, out var page)) return;
+        string text = mark.Length > 0 ? mark + " " + name : name;
+        if (page.Text != text) page.Text = text;
+    }
+
     /// <summary>Select a tab that is open (no-op otherwise).</summary>
     public void Focus(string key)
     {

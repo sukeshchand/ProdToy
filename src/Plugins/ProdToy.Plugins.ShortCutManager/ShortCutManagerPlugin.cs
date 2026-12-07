@@ -4,7 +4,7 @@ using ProdToy.Sdk;
 
 namespace ProdToy.Plugins.ShortCutManager;
 
-[Plugin("ProdToy.Plugin.ShortCutManager", "Shortcuts", "1.0.472",
+[Plugin("ProdToy.Plugin.ShortCutManager", "Shortcuts", "1.0.473",
     Description = "Folder-organized launcher for project shortcuts — Claude CLI, npm, dotnet, custom commands",
     Author = "ProdToy",
     MenuPriority = 250)]
@@ -14,6 +14,7 @@ public partial class ShortCutManagerPlugin : IPlugin, IDoctor
     private ShortcutsForm? _shortcutsForm;
     private IDisposable? _contextLaunchPipeHandler;
     private IDisposable? _idLaunchPipeHandler;
+    private IDisposable? _terminalStatePipeHandler;
     private readonly List<IDisposable> _launcherRpcHandlers = new();
     private Action? _shortcutsChangedHandler;
 
@@ -61,6 +62,7 @@ public partial class ShortCutManagerPlugin : IPlugin, IDoctor
         DesktopShortcutSync.Initialize(scopedDataDir);
         AutoLoginPaths.Initialize(scopedDataDir);
         ConsolidatedSettings.Initialize(scopedDataDir);
+        Terminal.AgentMessagingSettings.Initialize(scopedDataDir);
 
         // Where the terminal holder's files are and where it runs from.
         Terminal.TerminalHub.AppRoot = context.Host.AppRootPath;
@@ -73,6 +75,8 @@ public partial class ShortCutManagerPlugin : IPlugin, IDoctor
         //     payload {"id":"..."} launches that specific shortcut.
         _contextLaunchPipeHandler = context.Host.RegisterPipeHandler("shortcuts.context-launch", OnContextLaunchPipeCommand);
         _idLaunchPipeHandler = context.Host.RegisterPipeHandler("shortcuts.launch", OnIdLaunchPipeCommand);
+        // Claude's hooks from inside a terminal tab: the terminal's state (working / waiting for you / done).
+        _terminalStatePipeHandler = context.Host.RegisterPipeHandler(Terminal.AgentMessenger.StateCommand, Terminal.AgentMessenger.OnHook);
 
         // Request/response RPC commands driving the Consolidated Launcher from
         // outside the app. Kept for the `ProdToy.exe launcher <verb>` CLI (and
@@ -121,6 +125,7 @@ public partial class ShortCutManagerPlugin : IPlugin, IDoctor
         _contextLaunchPipeHandler?.Dispose();
         _contextLaunchPipeHandler = null;
         _idLaunchPipeHandler?.Dispose();
+        _terminalStatePipeHandler?.Dispose();
         _idLaunchPipeHandler = null;
         foreach (var h in _launcherRpcHandlers) h.Dispose();
         _launcherRpcHandlers.Clear();

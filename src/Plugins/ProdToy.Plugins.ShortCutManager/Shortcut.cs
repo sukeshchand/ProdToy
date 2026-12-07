@@ -245,6 +245,13 @@ sealed record Shortcut
     public RunsIn RunsIn { get; init; } = RunsIn.Log;
 
     /// <summary>
+    /// Whether agents in other terminal tabs may send to it and read it (the
+    /// Consolidated Launcher's agent messages). Missing in the file = yes.
+    /// </summary>
+    [JsonPropertyName("takesMessages")]
+    public bool TakesMessages { get; init; } = true;
+
+    /// <summary>
     /// When true, the plugin registers a Windows Explorer right-click verb
     /// scoped to <see cref="WorkingDirectory"/>: right-clicking inside that
     /// folder shows a "Run …" menu item that launches this shortcut. Off

@@ -28,6 +28,7 @@ class ShortcutEditForm : Form
     private List<ArgVariant> _argVariants = new();
     private readonly ComboBox _launcherCombo;
     private readonly ComboBox _runsInCombo;
+    private readonly ComboBox _takesMessagesCombo;
     private readonly ComboBox _windowTargetCombo;
     private readonly TextBox _tabGroupBox;
     private readonly TextBox _titleBox;
@@ -438,6 +439,14 @@ class ShortcutEditForm : Form
         _runsInCombo.Items.Add("Terminal tab (inside the launcher)");
         _runsInCombo.Items.Add("Outside window");
         _runsInCombo.SelectedIndex = RunsInToIndex(existing?.RunsIn ?? RunsIn.Log);
+        y += 34;
+
+        // Terminal tab only: may agents in other terminal tabs send to it and read it.
+        AddLabel("Takes messages", pad, y);
+        _takesMessagesCombo = MakeCombo(inputX, y, 320);
+        _takesMessagesCombo.Items.Add("Yes - agents in other terminal tabs may send and read");
+        _takesMessagesCombo.Items.Add("No - never sent to, never read");
+        _takesMessagesCombo.SelectedIndex = existing?.TakesMessages == false ? 1 : 0;
         y += 34;
 
         AddLabel("Launcher", pad, y);
@@ -1172,6 +1181,7 @@ class ShortcutEditForm : Form
             Args = _argsBox.Text.Trim(),
             ArgVariants = _argVariants,
             RunsIn = RunsInFromIndex(_runsInCombo.SelectedIndex),
+            TakesMessages = _takesMessagesCombo.SelectedIndex != 1,
             SetupSteps = _setupStepsBox.Text,
             Shell = _shellCombo.SelectedIndex == 1 ? LaunchShell.PowerShell : LaunchShell.Cmd,
             WtProfile = _profileCombo.Text.Trim(),

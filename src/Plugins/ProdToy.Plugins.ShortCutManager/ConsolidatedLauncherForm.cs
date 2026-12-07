@@ -271,6 +271,7 @@ sealed partial class ConsolidatedLauncherForm : Form
             ConsolidatedSettings.SetSequentialBuild(_folderPath, _sequentialBuild);
         };
         header.Controls.Add(_seqBuildCheck);
+        AddAgentsSwitch(header, theme, _seqBuildCheck); // agents messaging each other through the terminal tabs
 
         // ----- bottom of left column: console tabs -----
         _logTabs = new ConsolidatedLogTabs(theme) { Dock = DockStyle.Fill };
@@ -1758,6 +1759,7 @@ sealed partial class ConsolidatedLauncherForm : Form
         _runners.Clear();
         try { _httpClient.Dispose(); } catch { }
         DisposeTerminals();   // the terminals keep running in the holder
+        DisposeAgents();
         if (s_open.TryGetValue(_folderPath, out var f) && ReferenceEquals(f, this))
             s_open.Remove(_folderPath);
         base.OnFormClosed(e);

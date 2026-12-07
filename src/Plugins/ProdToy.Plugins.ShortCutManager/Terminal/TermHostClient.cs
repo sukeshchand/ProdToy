@@ -186,6 +186,31 @@ sealed class TermHostClient : IDisposable
     public async Task EndAllAsync()
         => Expect<TermRequest>(await AskAsync(id => TermProtocol.Frame(TermMsg.EndAll, new TermRequest(id))).ConfigureAwait(false), TermMsg.Ended);
 
+    /// <summary>The terminal that holds this secret (0 = none). An older holder
+    /// does not know the question: then nobody is found.</summary>
+    public async Task<int> WhoIsAsync(string secret)
+    {
+        try
+        {
+            return Expect<TermWhoIsResult>(await AskAsync(id => TermProtocol.Frame(TermMsg.WhoIs, new TermWhoIs(id, secret)), 3000).ConfigureAwait(false),
+                TermMsg.WhoIsResult).Id;
+        }
+        catch (TermHostException) { return 0; }
+    }
+
+    /// <summary>A marked message into a terminal (one paste, then Enter) - only
+    /// when no person typed into it after <paramref name="idleSinceUtc"/>.</summary>
+    public async Task<TermDelivered> DeliverAsync(int terminalId, string text, DateTime idleSinceUtc)
+        => Expect<TermDelivered>(await AskAsync(id => TermProtocol.Frame(TermMsg.Deliver, new TermDeliver(id, terminalId, text, idleSinceUtc))).ConfigureAwait(false),
+            TermMsg.Delivered);
+
+    /// <summary>The kept output of a terminal (raw bytes) and its size.</summary>
+    public async Task<(byte[] Data, int Cols, int Rows)> TailAsync(int terminalId)
+    {
+        var r = Expect<TermTailResult>(await AskAsync(id => TermProtocol.Frame(TermMsg.Tail, new TermRequest(id, terminalId))).ConfigureAwait(false), TermMsg.TailResult);
+        return (Convert.FromBase64String(r.Data), r.Cols, r.Rows);
+    }
+
     /// <summary>Forgets an ended terminal (its tail and exit code).</summary>
     public Task RemoveAsync(int terminalId) => SendQuietAsync(TermProtocol.Frame(TermMsg.Remove, new TermRequest(0, terminalId)));
 

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using ProdToy.Term;
@@ -37,6 +38,20 @@ sealed class HeldTerminal : IDisposable
     public bool Running { get; private set; }
     public int? ExitCode { get; private set; }
 
+    /// <summary>This terminal's secret, given to its program as
+    /// <see cref="TermProtocol.TerminalEnvVar"/>: a request that carries it
+    /// comes from inside this terminal. Never logged, never listed.</summary>
+    public string Secret { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+    /// <summary>When a person last typed into it (a key from a viewer, not a delivery).</summary>
+    public DateTime? LastInputUtc { get; private set; }
+
+    /// <summary>The program asked for bracketed paste (watched in its output).</summary>
+    public bool BracketedPaste { get; private set; }
+
+    private string _pasteCarry = "";
+    private readonly object _deliverGate = new();
+
     /// <summary>Output as it arrives (called on the reader thread, inside the
     /// same lock that guards the tail, so a viewer that attaches gets the tail
     /// and then every later byte, with none lost or doubled).</summary>
@@ -54,7 +69,11 @@ sealed class HeldTerminal : IDisposable
         Group = group;
     }
 
-    public TermInfo Info() => new(Id, Key, Name, Pid, StartedUtc, Running, ExitCode, Cols, Rows, Group);
+    public TermInfo Info() => new(Id, Key, Name, Pid, StartedUtc, Running, ExitCode, Cols, Rows, Group)
+    {
+        LastInputUtc = LastInputUtc,
+        BracketedPaste = BracketedPaste,
+    };
 
     public void Start(string commandLine, string workingDirectory, int cols, int rows, IReadOnlyDictionary<string, string>? environment)
     {
@@ -88,8 +107,19 @@ sealed class HeldTerminal : IDisposable
             // No std handles of ours: the program gets the pseudo console's.
             startup.StartupInfo.dwFlags = Native.STARTF_USESTDHANDLES;
 
+            // The program's environment always carries this terminal's secret.
+            var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (environment is { Count: > 0 })
-                envBlock = Marshal.StringToHGlobalUni(TermProtocol.EnvironmentBlock(environment));
+            {
+                foreach (var pair in environment) env[pair.Key] = pair.Value;
+            }
+            else
+            {
+                foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
+                    if (e.Key is string k && e.Value is string v) env[k] = v;
+            }
+            env[TermProtocol.TerminalEnvVar] = Secret;
+            envBlock = Marshal.StringToHGlobalUni(TermProtocol.EnvironmentBlock(env));
 
             _job = Native.CreateJobObjectW(IntPtr.Zero, null);
             if (_job == IntPtr.Zero) throw Native.LastError("CreateJobObject");
@@ -165,6 +195,7 @@ sealed class HeldTerminal : IDisposable
                 lock (_gate)
                 {
                     AppendTail(chunk);
+                    WatchPaste(chunk);
                     Output?.Invoke(this, chunk);
                 }
             }
@@ -222,6 +253,50 @@ sealed class HeldTerminal : IDisposable
             _tail[at] = chunk[offset + i];
             if (_tailLength < _tail.Length) _tailLength++;
             else _tailStart = (_tailStart + 1) % _tail.Length;
+        }
+    }
+
+    /// <summary>Follows the program's bracketed-paste switch; the switch may be
+    /// cut across two chunks, so the last bytes are kept for the next one.</summary>
+    private void WatchPaste(byte[] chunk)
+    {
+        const string on = "\u001b[?2004h", off = "\u001b[?2004l";
+        string text = _pasteCarry + Encoding.Latin1.GetString(chunk);
+        int a = text.LastIndexOf(on, StringComparison.Ordinal);
+        int b = text.LastIndexOf(off, StringComparison.Ordinal);
+        if (a >= 0 || b >= 0) BracketedPaste = a > b;
+        _pasteCarry = text.Length > 8 ? text[^8..] : text;
+    }
+
+    /// <summary>A person's keys from a viewer: written, and the time kept (a
+    /// delivery waits while the person has an unfinished line).</summary>
+    public void WriteFromPerson(ReadOnlySpan<byte> data)
+    {
+        LastInputUtc = DateTime.UtcNow;
+        Write(data);
+    }
+
+    /// <summary>
+    /// A marked message from another terminal: one bracketed paste, a short
+    /// pause, then Enter. Refused when the program ended, when a person typed
+    /// after <paramref name="idleSinceUtc"/>, or when a text of several lines
+    /// would arrive line by line (the program has no bracketed paste).
+    /// </summary>
+    public (bool Done, string Reason) Deliver(string text, DateTime idleSinceUtc)
+    {
+        lock (_deliverGate)
+        {
+            if (!Running) return (false, "ended");
+            if (LastInputUtc is { } typed && typed > idleSinceUtc) return (false, "typing");
+            string clean = TermText.Clean(text).Replace("\n", "\r");
+            if (clean.Contains('\r') && !BracketedPaste) return (false, "no-paste");
+
+            string block = BracketedPaste ? TermProtocol.PasteStart + clean + TermProtocol.PasteEnd : clean;
+            Write(Encoding.UTF8.GetBytes(block));
+            Thread.Sleep(150); // the program reads the block before the Enter that sends it
+            if (LastInputUtc is { } late && late > idleSinceUtc) return (false, "typing");
+            Write(new byte[] { 0x0d });
+            return (true, "");
         }
     }
 

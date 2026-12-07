@@ -63,6 +63,36 @@ if (-not (Test-HostRunning)) {
     exit 0
 }
 
+# --- A terminal tab's state (Shortcuts plugin) ---
+# Inside a terminal tab of the Consolidated Launcher the holder gives the program a secret of that terminal
+# (PRODTOY_TERMINAL). Every hook from there tells the launcher what the agent does (working / waiting for
+# you / done), whatever the notification settings say. Outside a terminal tab nothing is sent.
+$stateOnly = $false
+if ($env:PRODTOY_TERMINAL -and $inputJson) {
+    try {
+        $p = $inputJson | ConvertFrom-Json
+        $hookName = [string]$p.hook_event_name
+        $state = @{
+            token            = [string]$env:PRODTOY_TERMINAL
+            hookEvent        = $hookName
+            notificationType = [string]$p.notification_type
+            toolName         = [string]$p.tool_name
+            at               = (Get-Date).ToUniversalTime().ToString("o")
+        } | ConvertTo-Json -Compress
+        # A file of its own per call: two hooks at once never share one.
+        $sFile = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "prodtoy_state_" + [Guid]::NewGuid().ToString("N") + ".json")
+        [System.IO.File]::WriteAllText($sFile, $state, [System.Text.Encoding]::UTF8)
+        Start-Process -FilePath $exePath -ArgumentList @("--command", "terminal.state", "--payload-file", "`"$sFile`"") -WindowStyle Hidden
+        if ($hookName -in @("SessionStart", "SessionEnd", "PreToolUse")) { $stateOnly = $true }
+    }
+    catch { }
+}
+# These three are registered for the terminal state only: no notification for them.
+if (-not $stateOnly -and $inputJson) {
+    try { if ([string](($inputJson | ConvertFrom-Json).hook_event_name) -in @("SessionStart", "SessionEnd", "PreToolUse")) { $stateOnly = $true } } catch { }
+}
+if ($stateOnly) { exit 0 }
+
 # --- Parse the Claude event ---
 $title     = "ProdToy"
 $message   = "Task finished."

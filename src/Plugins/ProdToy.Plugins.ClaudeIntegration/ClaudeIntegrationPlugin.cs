@@ -3,7 +3,7 @@ using ProdToy.Sdk;
 
 namespace ProdToy.Plugins.ClaudeIntegration;
 
-[Plugin("ProdToy.Plugin.ClaudeIntegration", "Claude Integration", "1.0.424",
+[Plugin("ProdToy.Plugin.ClaudeIntegration", "Claude Integration", "1.0.425",
     Description = "Claude Code hooks, status line, and auto-title integration",
     Author = "ProdToy",
     MenuPriority = 300)]
@@ -40,6 +40,11 @@ public partial class ClaudeIntegrationPlugin : IPlugin, IDoctor
         ClaudeHookManager.UpdateClaudeHook(installs, "Notification",
             "permission_prompt|idle_prompt|elicitation_dialog", enabled: true);
         ClaudeHookManager.UpdateClaudeHook(installs, "UserPromptSubmit", null, enabled: true);
+        // The state of a Claude terminal tab (Shortcuts plugin): a new session is at its input line, an ended one is
+        // gone, a question tool waits for a person. The script only forwards them from inside a terminal tab.
+        ClaudeHookManager.UpdateClaudeHook(installs, "SessionStart", null, enabled: true);
+        ClaudeHookManager.UpdateClaudeHook(installs, "SessionEnd", null, enabled: true);
+        ClaudeHookManager.UpdateClaudeHook(installs, "PreToolUse", "AskUserQuestion", enabled: true);
 
         // 4. Auto-title instruction in CLAUDE.md.
         var settings = context.LoadSettings<ClaudePluginSettings>();

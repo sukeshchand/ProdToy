@@ -1,3 +1,6 @@
+Terminal tab state
+  - Inside a terminal tab of the Consolidated Launcher, Claude's hooks also tell the launcher what Claude does (working, waiting for you, done), so agents in other tabs know when a message may be sent. Three more hooks are set for this: SessionStart, SessionEnd and PreToolUse for questions. Outside a terminal tab nothing changes, and they never show a notification.
+
 New and Read notifications
   - A new notification no longer replaces the one you are reading. Every notification starts New; while the one on screen is New, a newer one only adds a highlighted New chip in the left strip (newest on top), a dot in the history tree and one more to the pager's total. The text you read does not move and its number stays.
   - Press OK to mark the item on screen Read; the newest New item shows next, and OK on the last one closes the window. Esc, closing, paging, a chip or the tree mark nothing.

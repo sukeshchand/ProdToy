@@ -223,6 +223,26 @@ static class McpServerMode
 
     // ─────────────────────────── tool calls ───────────────────────────
 
+    /// <summary>The environment variable the terminal holder gives each terminal's
+    /// program: a secret of that terminal (Shortcuts plugin, terminal tabs).</summary>
+    internal const string TerminalEnvVar = "PRODTOY_TERMINAL";
+
+    /// <summary>The argument the terminal tools read the sender from.</summary>
+    internal const string CallerArg = "_callerTerminal";
+
+    /// <summary>
+    /// The tool call's arguments as sent to the plugin. Inside a terminal tab the
+    /// terminal's secret is added - never what the caller wrote under that name,
+    /// which is always removed first.
+    /// </summary>
+    internal static string? WithCaller(JsonObject? arguments, string? terminalSecret)
+    {
+        var args = arguments?.DeepClone() as JsonObject ?? new JsonObject();
+        args.Remove(CallerArg);
+        if (!string.IsNullOrWhiteSpace(terminalSecret)) args[CallerArg] = terminalSecret.Trim();
+        return args.Count > 0 ? args.ToJsonString() : null;
+    }
+
     private static JsonObject CallTool(JsonNode? @params)
     {
         string name = @params?["name"]?.GetValue<string>() ?? "";
@@ -232,9 +252,7 @@ static class McpServerMode
         if (name == HelpTool.Name)
             return ToolResult(BuildInfoDocument(), isError: false);
 
-        string? payload = (@params?["arguments"] as JsonObject) is { Count: > 0 } args
-            ? args.ToJsonString()
-            : null;
+        string? payload = WithCaller(@params?["arguments"] as JsonObject, Environment.GetEnvironmentVariable(TerminalEnvVar));
 
         string? response = Program.TrySendRpc($"mcp.tool.{name}", payload);
 

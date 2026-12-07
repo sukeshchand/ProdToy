@@ -174,7 +174,7 @@ fetches everything live — new plugin tools appear everywhere automatically.
 Current tools — ShortCutManager (`ShortcutMcpTools.cs`, `LauncherRpc.cs`,
 `ShortcutRpc.cs`): `launcher_restart_all/launch_all/stop_all/status/folders`,
 `launcher_launch_one/stop_one/restart_one` (both take an optional `argsSet`),
-`launcher_logs`, `shortcut_list/launch/create/update/delete` (shortcuts carry
+`launcher_logs`, `launcher_terminal_list/send/read/wait` (agents message each other through the terminal tabs; `Terminal/AgentMessenger.cs`), `shortcut_list/launch/create/update/delete` (shortcuts carry
 named argument sets — `ArgVariant` — surfaced as launch-options pickers in the
 UI and as `argsSet`/`argVariants` in these tools). Alarm (`AlarmMcpTools.cs`):
 `alarm_list/create/update/delete/pause/resume/snooze/history`. Screenshot
@@ -193,6 +193,7 @@ Other key files: `Program.cs` (CLI + pipe client), `Plugin/RpcRouter.cs`,
 - The screen is xterm.js in WebView2 (`Terminal/Assets`, embedded; hashes pinned in `TerminalPage.ThirdParty`). The page only draws and forwards; which bytes a key becomes is decided in C# (`TerminalLogic.cs`) so it is unit-tested.
 - Terminal text is never written to a file or a log: the holder keeps about 1 MB per terminal in memory to repaint a viewer that attaches later.
 - Third-party parts and their licences: `THIRD-PARTY-NOTICES.md`.
+- Agents message each other (`Terminal/AgentMessaging.cs`, `AgentMessenger.cs`): the holder gives each terminal's program a secret (`PRODTOY_TERMINAL`); the `--mcp` server adds it to every tool call and the Claude hook script sends it with `terminal.state`, so the sender and the hook's terminal are found by the holder, never by a name the caller chose. A send is typed in only when Claude's last hook is Stop (or a new session) and no person key came after it - never into a permission question or a menu. The switch ships off (`agent-messaging.json`).
 
 ### Tests
 
