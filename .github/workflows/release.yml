@@ -72,7 +72,7 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path 'release/plugins/ProdToy.Plugin.ShortCutManager.zip'))
           try {
-            $names = $zip.Entries | ForEach-Object { $_.FullName.Replace('', '/') }
+            $names = $zip.Entries | ForEach-Object { $_.FullName.Replace([char]92, [char]47) }
             foreach ($f in @('termhost/ProdToyTermHost.exe', 'termhost/ProdToyTermHost.dll', 'termhost/ProdToyTermHost.runtimeconfig.json', 'termhost/conpty.dll', 'termhost/OpenConsole.exe')) {
               if ($names -notcontains $f) { Write-Error "The Shortcuts plugin zip is missing $f"; exit 1 }
             }
