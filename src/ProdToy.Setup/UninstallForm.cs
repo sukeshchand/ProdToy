@@ -172,8 +172,24 @@ class UninstallForm : Form
         };
     }
 
+    /// <summary>The process name of the terminal holder (the background
+    /// process behind the Shortcuts plugin's terminal tabs).</summary>
+    private const string TermHostProcessName = "ProdToyTermHost";
+
     private async void OnUninstallClick(object? sender, EventArgs e)
     {
+        // The holder keeps programs running without a window: say so first.
+        int holders = 0;
+        try { holders = Process.GetProcessesByName(TermHostProcessName).Length; } catch { }
+        if (holders > 0)
+        {
+            var answer = MessageBox.Show(this,
+                "Terminal tabs of the Consolidated Launcher are still running in the background.\n\n" +
+                "Uninstalling ends the programs in them. Continue?",
+                "ProdToy - Uninstall", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+        }
+
         _uninstallButton.Enabled = false;
         _uninstallButton.Text = "Uninstalling...";
         _cancelButton.Enabled = false;
@@ -196,6 +212,21 @@ class UninstallForm : Form
                     catch (Exception ex)
                     {
                         Debug.WriteLine($"Could not kill ProdToy PID {proc.Id}: {ex.Message}");
+                    }
+                }
+
+                // The terminal holder: ending it ends the programs it holds
+                // (each sits in a job that closes with the holder).
+                foreach (var proc in Process.GetProcessesByName(TermHostProcessName))
+                {
+                    try
+                    {
+                        proc.Kill();
+                        proc.WaitForExit(3000);
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"Could not end the terminal holder PID {proc.Id}: {ex.Message}");
                     }
                 }
 

@@ -4,7 +4,7 @@ using ProdToy.Sdk;
 
 namespace ProdToy.Plugins.ShortCutManager;
 
-[Plugin("ProdToy.Plugin.ShortCutManager", "Shortcuts", "1.0.471",
+[Plugin("ProdToy.Plugin.ShortCutManager", "Shortcuts", "1.0.472",
     Description = "Folder-organized launcher for project shortcuts — Claude CLI, npm, dotnet, custom commands",
     Author = "ProdToy",
     MenuPriority = 250)]
@@ -61,6 +61,9 @@ public partial class ShortCutManagerPlugin : IPlugin, IDoctor
         DesktopShortcutSync.Initialize(scopedDataDir);
         AutoLoginPaths.Initialize(scopedDataDir);
         ConsolidatedSettings.Initialize(scopedDataDir);
+
+        // Where the terminal holder's files are and where it runs from.
+        Terminal.TerminalHub.AppRoot = context.Host.AppRootPath;
         ClaudeCliCatalog.Initialize(scopedDataDir);
 
         // Two pipe handlers:

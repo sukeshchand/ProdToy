@@ -53,6 +53,36 @@ public partial class ShortCutManagerPlugin
                 + "\n(Refresh from the ⋯ menu of a Claude shortcut's args.)",
         });
 
+        // The terminal holder (the background process behind the Consolidated
+        // Launcher's terminal tabs). Looking never starts one.
+        try
+        {
+            var holder = Task.Run(() => Terminal.TerminalHub.StatusAsync()).GetAwaiter().GetResult();
+            string? shipped = Terminal.TermHostLauncher.FindShipped(_context.Host.AppRootPath);
+            bool consoleFiles = shipped != null
+                && File.Exists(Path.Combine(shipped, "conpty.dll")) && File.Exists(Path.Combine(shipped, "OpenConsole.exe"));
+            checks.Add(new DoctorCheck
+            {
+                Source = DoctorSource,
+                Title = "Terminal holder: " + holder.Summary(),
+                Passed = shipped != null && !holder.Newer,
+                Severity = DoctorSeverity.Warning,
+                Details = (shipped == null
+                        ? "The holder's files are missing from the plugin: terminal tabs cannot start. Reinstall or update the plugin."
+                        : $"Shipped version {Terminal.TermHostLauncher.VersionOf(shipped)}, console files {(consoleFiles ? "shipped" : "missing (Windows' own pseudo console is used)")}\n{shipped}")
+                    + (holder.Terminals.Count == 0 ? "" : "\n" + string.Join("\n", holder.Terminals.Select(t =>
+                        $"  {t.Name}: {(t.Running ? $"running, pid {t.Pid}" : $"ended, exit code {t.ExitCode?.ToString() ?? "?"}")}"))),
+            });
+        }
+        catch (Exception ex)
+        {
+            checks.Add(new DoctorCheck
+            {
+                Source = DoctorSource, Title = "Terminal holder: status not readable",
+                Passed = false, Severity = DoctorSeverity.Info, Details = ex.Message,
+            });
+        }
+
         // Stale WT profile tracking.
         try
         {

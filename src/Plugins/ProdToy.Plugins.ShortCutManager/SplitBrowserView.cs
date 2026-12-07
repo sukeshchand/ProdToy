@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using ProdToy.Plugins.ShortCutManager.Terminal;
 using ProdToy.Sdk;
 
 namespace ProdToy.Plugins.ShortCutManager;
@@ -24,7 +25,8 @@ sealed class SplitBrowserView : UserControl
     private readonly PluginTheme _theme;
     private readonly SplitContainer[] _splits = new SplitContainer[MaxPanes - 1];   // 4 nested
     private readonly Panel[] _slots = new Panel[MaxPanes];                          // 5 slots
-    private readonly ConsolidatedBrowserPane?[] _panes = new ConsolidatedBrowserPane[MaxPanes];
+    // A slot holds a browser pane or a terminal pane (both are ISplitPane controls).
+    private readonly Control?[] _panes = new Control[MaxPanes];
     private readonly bool[] _active = new bool[MaxPanes];
 
     public SplitBrowserView(PluginTheme theme, string url)
@@ -36,6 +38,25 @@ sealed class SplitBrowserView : UserControl
         ShowPane(0, string.IsNullOrWhiteSpace(url) ? "about:blank" : url);
         ApplyLayout();
     }
+
+    /// <summary>A view whose first pane is a terminal. It splits like any other:
+    /// the added panes are browser panes, the limit of panes is the same.</summary>
+    public SplitBrowserView(PluginTheme theme, TerminalPane terminal)
+    {
+        _theme = theme;
+        BackColor = theme.BgDark;
+        BuildSkeleton();
+
+        terminal.Dock = DockStyle.Fill;
+        terminal.CloseRequested += () => ClosePane(0);
+        _panes[0] = terminal;
+        _slots[0].Controls.Add(terminal);
+        _active[0] = true;
+        ApplyLayout();
+    }
+
+    /// <summary>The terminal pane of this view, when it has one.</summary>
+    public TerminalPane? Terminal => _panes[0] as TerminalPane;
 
     private int ActiveCount
     {
@@ -82,7 +103,7 @@ sealed class SplitBrowserView : UserControl
         {
             _panes[slot] = NewPane(slot);
             _slots[slot].Controls.Add(_panes[slot]);
-            _ = _panes[slot]!.NavigateAsync(url);
+            _ = ((ConsolidatedBrowserPane)_panes[slot]!).NavigateAsync(url);
         }
         _active[slot] = true;
     }
@@ -106,6 +127,7 @@ sealed class SplitBrowserView : UserControl
     {
         if (slot < 0 || slot >= MaxPanes || !_active[slot]) return;
         if (ActiveCount <= 1) return;   // keep at least one pane
+        if (_panes[slot] is TerminalPane) return;   // a terminal ends with its tab, never by closing a split
         _active[slot] = false;
         if (_panes[slot] != null)
         {
@@ -151,7 +173,8 @@ sealed class SplitBrowserView : UserControl
         // Each pane shows its ✕ only when there's more than one pane.
         bool showClose = ActiveCount > 1;
         for (int i = 0; i < MaxPanes; i++)
-            if (_active[i]) _panes[i]?.SetCloseButtonVisible(showClose);
+            if (_active[i] && _panes[i] is ISplitPane pane)
+                pane.SetCloseButtonVisible(showClose && pane is not TerminalPane);
 
         if (IsHandleCreated) BeginInvoke(new Action(RelayoutEven));
     }

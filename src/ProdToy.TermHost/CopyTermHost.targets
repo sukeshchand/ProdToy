@@ -1,0 +1,25 @@
+<Project>
+  <!-- Imported by a project that ships or tests the terminal holder: builds
+       the holder first and copies its files into "<output>\termhost\". -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ProdToy.TermHost.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <Private>false</Private>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Target Name="CopyTermHost" AfterTargets="Build">
+    <ItemGroup>
+      <TermHostFile Include="$(MSBuildThisFileDirectory)bin\$(Configuration)\net8.0-windows\ProdToyTermHost.exe" />
+      <TermHostFile Include="$(MSBuildThisFileDirectory)bin\$(Configuration)\net8.0-windows\ProdToyTermHost.dll" />
+      <TermHostFile Include="$(MSBuildThisFileDirectory)bin\$(Configuration)\net8.0-windows\ProdToyTermHost.runtimeconfig.json" />
+      <TermHostFile Include="$(MSBuildThisFileDirectory)bin\$(Configuration)\net8.0-windows\ProdToyTermHost.deps.json" />
+      <TermHostFile Include="$(MSBuildThisFileDirectory)bin\$(Configuration)\net8.0-windows\conpty.dll" />
+      <TermHostFile Include="$(MSBuildThisFileDirectory)bin\$(Configuration)\net8.0-windows\OpenConsole.exe" />
+      <!-- The licence notes travel with the shipped third-party files. -->
+      <TermHostFile Include="$(MSBuildThisFileDirectory)..\..\THIRD-PARTY-NOTICES.md" />
+    </ItemGroup>
+    <Copy SourceFiles="@(TermHostFile)" DestinationFolder="$(OutDir)termhost\" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

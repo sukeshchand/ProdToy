@@ -233,7 +233,10 @@ static class ShortcutLauncher
     /// via <c>cmd /k</c> or <c>powershell -NoExit -File</c>, so the window
     /// stays open and any env vars the setup set persist for the command.
     /// </summary>
-    private static string WriteLaunchScript(Shortcut s, bool includeTitle)
+    /// <remarks><c>internal</c>: the Consolidated Launcher's terminal tab runs the
+    /// same script behind its pseudo console. <paramref name="commandOverride"/>
+    /// replaces the profile command (a chosen argument set).</remarks>
+    internal static string WriteLaunchScript(Shortcut s, bool includeTitle, string? commandOverride = null)
     {
         bool ps = s.Shell == LaunchShell.PowerShell;
 
@@ -263,7 +266,7 @@ static class ShortcutLauncher
             lines.Add(step);
         }
 
-        string main = BuildProfileCmdline(s);
+        string main = string.IsNullOrWhiteSpace(commandOverride) ? BuildProfileCmdline(s) : commandOverride!;
         if (!string.IsNullOrEmpty(main)) lines.Add(main);
 
         File.WriteAllText(path, string.Join(Environment.NewLine, lines) + Environment.NewLine);

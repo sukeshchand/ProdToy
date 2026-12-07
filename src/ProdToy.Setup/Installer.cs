@@ -115,7 +115,7 @@ static class Installer
                     string pluginId = Path.GetFileNameWithoutExtension(zipPath);
                     string destDir = Path.Combine(AppPaths.PluginsBinDir, pluginId);
                     Directory.CreateDirectory(destDir);
-                    ExtractZipFlat(zipPath, destDir);
+                    ExtractZipTree(zipPath, destDir);
                     Report($"  Plugin {pluginId} → {destDir}");
                     pluginCount++;
                 }
@@ -316,6 +316,26 @@ static class Installer
         catch (Exception ex)
         {
             report($"Warning: could not create environment id: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Extract a plugin zip into destDir with its folders kept (a plugin may
+    /// ship a sub-folder, e.g. the Shortcuts plugin's terminal holder).
+    /// Overwrites existing files; an entry that would land outside destDir is
+    /// skipped.
+    /// </summary>
+    internal static void ExtractZipTree(string zipPath, string destDir)
+    {
+        string root = Path.GetFullPath(destDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        using var archive = ZipFile.OpenRead(zipPath);
+        foreach (var entry in archive.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.Name)) continue; // skip directories
+            string destPath = Path.GetFullPath(Path.Combine(root, entry.FullName));
+            if (!destPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+            entry.ExtractToFile(destPath, overwrite: true);
         }
     }
 

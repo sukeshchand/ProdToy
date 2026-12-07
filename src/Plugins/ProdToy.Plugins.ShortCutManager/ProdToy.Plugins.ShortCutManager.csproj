@@ -46,14 +46,34 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!-- The terminal holder's messages: one source file, compiled into the
+       holder and into this plugin, so both sides always agree on the bytes. -->
+  <ItemGroup>
+    <Compile Include="..\..\ProdToy.TermHost\Protocol\TermProtocol.cs" Link="Terminal\TermProtocol.cs" />
+  </ItemGroup>
+
+  <!-- The terminal screen (xterm.js 6.0.0 + its fit addon 0.11.0, MIT) and the
+       page script, embedded: nothing is loaded from the internet. The
+       third-party files are pinned by hash in TerminalPage.ThirdParty. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Terminal\Assets\xterm.js" LogicalName="ProdToy.Term.xterm.js" />
+    <EmbeddedResource Include="Terminal\Assets\xterm.css" LogicalName="ProdToy.Term.xterm.css" />
+    <EmbeddedResource Include="Terminal\Assets\addon-fit.js" LogicalName="ProdToy.Term.addon-fit.js" />
+    <EmbeddedResource Include="Terminal\Assets\terminal.js" LogicalName="ProdToy.Term.terminal.js" />
+  </ItemGroup>
+
+  <!-- The holder itself ships inside this plugin, in the folder "termhost". -->
+  <Import Project="..\..\ProdToy.TermHost\CopyTermHost.targets" />
+
   <!-- Copy plugin DLL to user's plugins directory after build -->
-  <Target Name="DeployPlugin" AfterTargets="Build">
+  <Target Name="DeployPlugin" AfterTargets="Build" DependsOnTargets="CopyTermHost">
     <PropertyGroup>
       <PluginDeployDir>$(USERPROFILE)\.prod-toy\plugins\bin\ProdToy.Plugin.ShortCutManager\</PluginDeployDir>
     </PropertyGroup>
     <MakeDir Directories="$(PluginDeployDir)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginDeployDir)" SkipUnchangedFiles="true" ContinueOnError="true" />
     <Copy SourceFiles="$(TargetDir)$(TargetName).deps.json" DestinationFolder="$(PluginDeployDir)" SkipUnchangedFiles="true" ContinueOnError="true" />
+    <Copy SourceFiles="@(TermHostFile)" DestinationFolder="$(PluginDeployDir)termhost\" SkipUnchangedFiles="true" ContinueOnError="true" />
   </Target>
 
 </Project>

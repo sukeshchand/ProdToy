@@ -114,6 +114,42 @@ static class ProcessProbe
         return cur;
     }
 
+    /// <summary>
+    /// The program a person means inside a process tree that starts at a shell
+    /// wrapper: the nearest descendant of <paramref name="root"/> that is not a
+    /// shell or a console host (cmd → node gives node). The root itself when
+    /// there is none — a plain shell session.
+    /// </summary>
+    public static int MainOfTree(int root, IReadOnlyDictionary<int, (int Parent, string Name)> snap)
+    {
+        var level = new List<int> { root };
+        var seen = new HashSet<int> { root };
+        for (int depth = 0; depth < 12 && level.Count > 0; depth++)
+        {
+            var next = new List<int>();
+            foreach (var pair in snap)
+            {
+                if (!level.Contains(pair.Value.Parent) || !seen.Add(pair.Key)) continue;
+                next.Add(pair.Key);
+            }
+            next.Sort();
+            foreach (int pid in next)
+                if (!IsWrapper(snap[pid].Name)) return pid;
+            level = next;
+        }
+        return root;
+    }
+
+    private static bool IsWrapper(string name)
+    {
+        string n = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+        return n.Equals("cmd", StringComparison.OrdinalIgnoreCase)
+            || n.Equals("conhost", StringComparison.OrdinalIgnoreCase)
+            || n.Equals("OpenConsole", StringComparison.OrdinalIgnoreCase)
+            || n.Equals("powershell", StringComparison.OrdinalIgnoreCase)
+            || n.Equals("pwsh", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsClimbable(string name) =>
         name.Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase)
         || name.Equals("node.exe", StringComparison.OrdinalIgnoreCase);

@@ -4,6 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using ProdToy.Plugins.ShortCutManager.Terminal;
 using ProdToy.Sdk;
 
 namespace ProdToy.Plugins.ShortCutManager;
@@ -25,6 +26,9 @@ sealed class ConsolidatedBrowserTabs : UserControl
     private readonly Dictionary<string, TabPage> _tabsByKey = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<TabPage, string> _keyByTab = new();
     private readonly Dictionary<string, SplitBrowserView> _viewsByKey = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Panel _topBar;
+    private readonly ToolTip _barTip;
+    private int _barX;
 
     public ConsolidatedBrowserTabs(PluginTheme theme)
     {
@@ -82,10 +86,38 @@ sealed class ConsolidatedBrowserTabs : UserControl
         MakeBarButton("+ New tab", 86, "Open a blank preview tab — type a URL in the address bar to browse.", OpenAdHocTab);
         MakeBarButton("⊞ Split", 70, "Split the current tab into another pane (up to 5), each with its own address bar. Close a split with the ✕ on its toolbar.", SplitCurrent);
 
+        _topBar = topBar;
+        _barTip = tip;
+        _barX = bx;
+
         // Fill controls first (low z), then the docked top bar so it reserves the top.
         Controls.Add(_tabs);
         Controls.Add(_emptyHint);
         Controls.Add(topBar);
+    }
+
+    /// <summary>One more button on the top strip, after the built-in ones. The
+    /// handler gets the button (to anchor a menu under it).</summary>
+    public Button AddBarButton(string text, int width, string tooltip, Action<Control> onClick)
+    {
+        var b = new Button
+        {
+            Text = text,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = _theme.BgDark,
+            ForeColor = _theme.TextPrimary,
+            Font = new Font("Segoe UI", 8.5F),
+            Size = new Size(width, 22),
+            Location = new Point(_barX, 4),
+            Cursor = Cursors.Hand,
+            TabStop = false,
+        };
+        b.FlatAppearance.BorderColor = _theme.Border;
+        b.Click += (_, _) => onClick(b);
+        _barTip.SetToolTip(b, tooltip);
+        _topBar.Controls.Add(b);
+        _barX += width + 6;
+        return b;
     }
 
     private SplitBrowserView? CurrentView() =>
@@ -143,6 +175,56 @@ sealed class ConsolidatedBrowserTabs : UserControl
         }
 
         _tabs.SelectedTab = page;
+    }
+
+    /// <summary>The key of a shortcut's terminal tab (its browser tab, if it has
+    /// a status URL, keeps the plain shortcut id).</summary>
+    public static string TerminalKey(string shortcutId) => "term:" + shortcutId;
+
+    /// <summary>Asked before a tab is closed by its ×. Return true when the
+    /// handler took the close over (a terminal tab asks its own question and
+    /// ends the program); false = the normal "Close the preview tab?" question.</summary>
+    public Func<string, string, bool>? ClosingTab { get; set; }
+
+    /// <summary>The terminal pane of a tab, or null.</summary>
+    public TerminalPane? TerminalOf(string key)
+        => _viewsByKey.TryGetValue(key, out var view) ? view.Terminal : null;
+
+    /// <summary>
+    /// Open a terminal tab: the same strip as the browser tabs, the tab's first
+    /// pane is the terminal. Focuses the existing tab when the key is open.
+    /// </summary>
+    public TerminalPane OpenTerminal(string key, string displayName, Func<TerminalPane> create, bool focus = true)
+    {
+        if (_tabsByKey.TryGetValue(key, out var existing) && _viewsByKey[key].Terminal is { } open)
+        {
+            if (focus) _tabs.SelectedTab = existing;
+            return open;
+        }
+
+        var pane = create();
+        var page = new TabPage(displayName) { BackColor = _theme.BgDark };
+        var view = new SplitBrowserView(_theme, pane) { Dock = DockStyle.Fill };
+        page.Controls.Add(view);
+        _tabs.TabPages.Add(page);
+        _tabsByKey[key] = page;
+        _keyByTab[page] = key;
+        _viewsByKey[key] = view;
+
+        if (!_tabs.Visible)
+        {
+            _tabs.Visible = true;
+            _emptyHint.Visible = false;
+        }
+
+        if (focus || _tabs.TabPages.Count == 1) _tabs.SelectedTab = page;
+        return pane;
+    }
+
+    /// <summary>Select a tab that is open (no-op otherwise).</summary>
+    public void Focus(string key)
+    {
+        if (_tabsByKey.TryGetValue(key, out var page)) _tabs.SelectedTab = page;
     }
 
     /// <summary>Close a shortcut's browser tab.</summary>
@@ -218,6 +300,7 @@ sealed class ConsolidatedBrowserTabs : UserControl
                 var page = _tabs.TabPages[i];
                 if (_keyByTab.TryGetValue(page, out var key))
                 {
+                    if (ClosingTab?.Invoke(key, page.Text) == true) return;
                     var res = MessageBox.Show(FindForm() ?? (IWin32Window)this,
                         $"Close the preview tab “{page.Text}”?",
                         "Close tab", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
@@ -240,7 +323,7 @@ sealed class ConsolidatedBrowserTabs : UserControl
 /// ProdToy-local user-data folder, with <c>--ignore-certificate-errors</c> so
 /// localhost dev certs (https://localhost:5001 etc.) don't error out.
 /// </remarks>
-sealed class ConsolidatedBrowserPane : UserControl
+sealed class ConsolidatedBrowserPane : UserControl, ISplitPane
 {
     private static CoreWebView2Environment? s_sharedEnvironment;
     private static readonly SemaphoreSlim s_envInitLock = new(1, 1);
@@ -756,6 +839,13 @@ sealed class ConsolidatedBrowserPane : UserControl
 
     private async Task EnsureCoreWebView2Async()
     {
+        await _webView.EnsureCoreWebView2Async(await GetSharedEnvironmentAsync());
+    }
+
+    /// <summary>The one WebView2 environment of this plugin's panes (browser and
+    /// terminal), created on first use.</summary>
+    internal static async Task<CoreWebView2Environment> GetSharedEnvironmentAsync()
+    {
         await s_envInitLock.WaitAsync();
         try
         {
@@ -783,7 +873,7 @@ sealed class ConsolidatedBrowserPane : UserControl
             s_envInitLock.Release();
         }
 
-        await _webView.EnsureCoreWebView2Async(s_sharedEnvironment);
+        return s_sharedEnvironment;
     }
 
     private void UpdateNavButtonsEnabled(bool canBack, bool canForward)

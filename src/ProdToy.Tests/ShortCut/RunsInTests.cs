@@ -1,5 +1,7 @@
 using System.Text.Json;
 using ProdToy.Plugins.ShortCutManager;
+using Xunit;
+using Shortcut = ProdToy.Plugins.ShortCutManager.Shortcut;
 
 namespace ProdToy.Tests.ShortCut;
 
@@ -18,15 +20,21 @@ public class RunsInTests
     }
 
     [Theory]
-    [InlineData(RunsIn.Log, "log")]
-    [InlineData(RunsIn.TerminalTab, "terminalTab")]
-    [InlineData(RunsIn.Outside, "outside")]
-    public void SavedAsAWord_AndLoadedBack(RunsIn value, string word)
+    [InlineData("log")]
+    [InlineData("terminalTab")]
+    [InlineData("outside")]
+    public void SavedAsAWord_AndLoadedBack(string word)
     {
+        RunsIn value = RunsInJsonConverter.Parse(word);
+        Assert.Equal(word, RunsInJsonConverter.ToWord(value));
         string json = JsonSerializer.Serialize(new List<Shortcut> { new() { Id = "a", Name = "n", RunsIn = value } }, Opts);
         Assert.Contains($"\"runsIn\": \"{word}\"", json);
         Assert.Equal(value, JsonSerializer.Deserialize<List<Shortcut>>(json)![0].RunsIn);
     }
+
+    [Fact]
+    public void TheThreeWords_AreThreeDifferentValues()
+        => Assert.Equal(3, new[] { "log", "terminalTab", "outside" }.Select(RunsInJsonConverter.Parse).Distinct().Count());
 
     [Theory]
     [InlineData("""[{"id":"a","runsIn":"somethingNewer"}]""")]
@@ -51,11 +59,15 @@ public class RunsInTests
     }
 
     [Theory]
-    [InlineData(RunsIn.Log)]
-    [InlineData(RunsIn.TerminalTab)]
-    [InlineData(RunsIn.Outside)]
-    public void EditorRow_RoundTrips(RunsIn value)
-        => Assert.Equal(value, ShortcutEditForm.RunsInFromIndex(ShortcutEditForm.RunsInToIndex(value)));
+    [InlineData("log", 0)]
+    [InlineData("terminalTab", 1)]
+    [InlineData("outside", 2)]
+    public void EditorRow_RoundTrips(string word, int row)
+    {
+        RunsIn value = RunsInJsonConverter.Parse(word);
+        Assert.Equal(row, ShortcutEditForm.RunsInToIndex(value));
+        Assert.Equal(value, ShortcutEditForm.RunsInFromIndex(row));
+    }
 
     [Fact]
     public void EditorRow_OutOfRange_IsLog()

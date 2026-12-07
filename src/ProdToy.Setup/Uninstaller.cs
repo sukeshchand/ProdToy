@@ -116,6 +116,11 @@ static class Uninstaller
             batLines.AppendLine($"rmdir /s /q \"{pluginsDir}\" >nul 2>&1");
             log.AppendLine($"Scheduled removal of: {pluginsDir}");
 
+            // The terminal holder's run folders (one per holder version).
+            string termHostDir = Path.Combine(AppPaths.Root, "termhost");
+            batLines.AppendLine($"rmdir /s /q \"{termHostDir}\" >nul 2>&1");
+            log.AppendLine($"Scheduled removal of: {termHostDir}");
+
             // Try to remove each exe's containing dir if empty (rmdir without /s).
             foreach (var dir in dirsToClean)
             {

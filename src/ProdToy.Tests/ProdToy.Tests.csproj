@@ -28,4 +28,8 @@
     <ProjectReference Include="..\Plugins\ProdToy.Plugins.ShortCutManager\ProdToy.Plugins.ShortCutManager.csproj" />
   </ItemGroup>
 
+  <!-- The terminal holder is tested as a real process: its files are copied
+       into "<output>	ermhost\", the way the Shortcuts plugin ships it. -->
+  <Import Project="..\ProdToy.TermHost\CopyTermHost.targets" />
+
 </Project>

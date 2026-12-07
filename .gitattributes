@@ -1,0 +1,2 @@
+# The shipped third-party terminal files are pinned by hash: keep their bytes as they are.
+src/Plugins/ProdToy.Plugins.ShortCutManager/Terminal/Assets/* -text

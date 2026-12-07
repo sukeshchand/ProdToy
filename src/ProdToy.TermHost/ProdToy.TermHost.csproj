@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The terminal holder: a small background process (no window) that owns
+       the pseudo consoles of the Consolidated Launcher's terminal tabs, so the
+       programs in them outlive the app's window, a restart and an update.
+       It ships inside the Shortcuts plugin (folder "termhost"). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>ProdToyTermHost</AssemblyName>
+    <RootNamespace>ProdToy.TermHost</RootNamespace>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- The holder's own version: raise it with every change to this project.
+         A copy of each version runs from its own folder, so a running older
+         holder never blocks an update. -->
+    <Version>1.0.0</Version>
+    <Product>ProdToy</Product>
+    <Company>ProdToy</Company>
+    <Description>ProdToy terminal holder</Description>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ProdToy.Tests" />
+  </ItemGroup>
+
+  <!-- Microsoft's console package (MIT): conpty.dll + OpenConsole.exe, placed
+       beside the holder. Pinned; the files' hashes are checked by a test. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.Console.ConPTY" Version="1.25.261109001" GeneratePathProperty="true" ExcludeAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(PkgMicrosoft_Windows_Console_ConPTY)\runtimes\win-x64\native\conpty.dll" Link="conpty.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(PkgMicrosoft_Windows_Console_ConPTY)\build\native\runtimes\x64\OpenConsole.exe" Link="OpenConsole.exe" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+</Project>

@@ -68,6 +68,16 @@ jobs:
           $pluginZips = Get-ChildItem 'release/plugins/*.zip' -ErrorAction SilentlyContinue
           if ($pluginZips.Count -eq 0) { Write-Error "No plugin zips produced"; exit 1 }
           Write-Host "OK. Found $($pluginZips.Count) plugin zip(s)."
+          # The Shortcuts plugin ships the terminal holder in its "termhost" folder.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path 'release/plugins/ProdToy.Plugin.ShortCutManager.zip'))
+          try {
+            $names = $zip.Entries | ForEach-Object { $_.FullName.Replace('', '/') }
+            foreach ($f in @('termhost/ProdToyTermHost.exe', 'termhost/ProdToyTermHost.dll', 'termhost/ProdToyTermHost.runtimeconfig.json', 'termhost/conpty.dll', 'termhost/OpenConsole.exe')) {
+              if ($names -notcontains $f) { Write-Error "The Shortcuts plugin zip is missing $f"; exit 1 }
+            }
+          } finally { $zip.Dispose() }
+          Write-Host "OK. The terminal holder is in the Shortcuts plugin zip."
 
       - name: Flatten plugin zips for release upload
         if: steps.check_tag.outputs.EXISTS == 'false'

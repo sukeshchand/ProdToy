@@ -23,7 +23,7 @@ namespace ProdToy.Plugins.ShortCutManager;
 /// Opened from the "Consolidated" tab in <see cref="ShortcutsForm"/>. One window
 /// per folder (reused/focused on reopen via <see cref="OpenOrFocus"/>).
 /// </summary>
-sealed class ConsolidatedLauncherForm : Form
+sealed partial class ConsolidatedLauncherForm : Form
 {
     // One window per folder path, process-wide. Lets the Consolidated tab focus
     // an already-open launcher instead of stacking duplicates.
@@ -280,6 +280,7 @@ sealed class ConsolidatedLauncherForm : Form
         // ----- right column: browser preview tabs -----
         _browserTabs = new ConsolidatedBrowserTabs(theme) { Dock = DockStyle.Fill };
         outerSplit.Panel2.Controls.Add(_browserTabs);
+        InitTerminals();
 
         // Rows + console tabs, one per shortcut (excluded ones already filtered
         // out of _shortcuts, so they get no row).
@@ -287,13 +288,20 @@ sealed class ConsolidatedLauncherForm : Form
         {
             var s = _shortcuts[i];
             var swatch = ConsolidatedLogTabs.StableColor(s.Id);
-            _logTabs.AddOrGetTab(s.Id, ShortName(s), swatch);
+            // A terminal-tab shortcut has its screen on the right side: no bottom
+            // log tab (its launcher lines land in the Launcher tab).
+            bool inTerminalTab = RunsInTerminalTab(s);
+            if (!inTerminalTab) _logTabs.AddOrGetTab(s.Id, ShortName(s), swatch);
 
             var row = new ConsolidatedRow(s, theme, i + 1, swatch);
             row.LaunchRequested += () => LaunchOne(s.Id);
             row.StopRequested += () => StopOne(s.Id);
             row.OpenUrlRequested += () => OpenBrowser(s);
-            row.Selected += () => _logTabs.FocusTab(s.Id);
+            row.Selected += () =>
+            {
+                if (inTerminalTab) _browserTabs.Focus(ConsolidatedBrowserTabs.TerminalKey(s.Id));
+                else _logTabs.FocusTab(s.Id);
+            };
             row.RefreshRequested += () => RefreshOne(s.Id);
             row.VariantChosen += cmd => OnVariantChosen(s.Id, cmd);
             // Show the command up-front and offer the shortcut's configured
@@ -736,6 +744,14 @@ sealed class ConsolidatedLauncherForm : Form
             return;
         }
 
+        // "Runs in: Terminal tab" → the terminal holder runs it and a tab on the
+        // right side shows it (an admin shortcut stays outside, below).
+        if (RunsInTerminalTab(s))
+        {
+            _ = LaunchTerminalAsync(s, focus, commandOverride);
+            return;
+        }
+
         // Already running — focus its console tab instead of double-launching.
         if (_runners.TryGetValue(id, out var existing) && existing.IsRunning)
         {
@@ -758,6 +774,17 @@ sealed class ConsolidatedLauncherForm : Form
             var ext = ShortcutLauncher.Launch(s);
             row.SetState(ext.Ok ? ConsolidatedRow.RowState.Running : ConsolidatedRow.RowState.Failed,
                 ext.Ok ? "Running (external, admin)" : (ext.ErrorMessage ?? "Launch failed"), null);
+            return;
+        }
+
+        // "Runs in: Outside window" → the same start as the Shortcuts list.
+        if (s.RunsIn == RunsIn.Outside)
+        {
+            var outside = ShortcutLauncher.Launch(ForCommand(s, commandOverride));
+            row.SetState(outside.Ok ? ConsolidatedRow.RowState.Running : ConsolidatedRow.RowState.Failed,
+                outside.Ok ? "Running (outside window)" : (outside.ErrorMessage ?? "Launch failed"), null);
+            LogLauncher(outside.Ok ? $"↗ {ShortName(s)} — started in its own window." : $"✖ {ShortName(s)} — {outside.ErrorMessage}");
+            if (outside.Ok) ShortcutStore.RecordLaunch(id);
             return;
         }
 
@@ -800,6 +827,20 @@ sealed class ConsolidatedLauncherForm : Form
         }
 
         StartRunnerCore(id, runCommand, focus);
+    }
+
+    /// <summary>The shortcut as the chosen argument set runs it: when
+    /// <paramref name="command"/> is one of its named sets' command lines, the
+    /// shortcut with that set's arguments; otherwise the shortcut itself.</summary>
+    internal static Shortcut ForCommand(Shortcut s, string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return s;
+        foreach (var v in s.ArgVariants)
+        {
+            var candidate = s with { Args = v.Args };
+            if (ShortcutLauncher.BuildProfileCmdline(candidate) == command) return candidate;
+        }
+        return s;
     }
 
     /// <summary>Construct + start the captured runner for <paramref name="id"/> with
@@ -1020,7 +1061,7 @@ sealed class ConsolidatedLauncherForm : Form
             if (s.ExcludeFromStopAll)
             {
                 bool live = (_runners.TryGetValue(s.Id, out var r) && r.IsRunning)
-                            || _matchedRoot.ContainsKey(s.Id);
+                            || _matchedRoot.ContainsKey(s.Id) || TerminalRunning(s.Id);
                 if (live) kept++;
                 continue;
             }
@@ -1077,6 +1118,7 @@ sealed class ConsolidatedLauncherForm : Form
         {
             if (s.ExcludeFromStopAll) continue;
             if (_runners.TryGetValue(s.Id, out var r) && r.IsRunning) return true;
+            if (TerminalRunning(s.Id)) return true;
             if (_matchedRoot.TryGetValue(s.Id, out var pid) && pid > 0)
             {
                 try { if (!Process.GetProcessById(pid).HasExited) return true; }
@@ -1109,6 +1151,8 @@ sealed class ConsolidatedLauncherForm : Form
     /// stderr lines are prefixed with "[err] ".</summary>
     internal List<string>? RpcReadLog(string id, int maxLines)
     {
+        if (_shortcuts.FirstOrDefault(x => x.Id == id) is { } ts && RunsInTerminalTab(ts))
+            return new List<string> { TerminalLogLine };
         var tail = _logTabs.ReadTail(id, maxLines);
         return tail?.Select(t => t.IsError ? $"[err] {t.Line}" : t.Line).ToList();
     }
@@ -1132,6 +1176,7 @@ sealed class ConsolidatedLauncherForm : Form
                 memory = proc is { Has: true } p3 ? p3.Mem : null,
                 uptime = proc is { Has: true } p4 ? p4.Uptime : null,
                 external = proc is { Has: true, External: true },
+                runsIn = RunsInJsonConverter.ToWord(s.RunsIn),
                 keepRunningOnStopAll = s.ExcludeFromStopAll,
                 statusUrl = string.IsNullOrWhiteSpace(s.StatusUrl) ? null : s.StatusUrl,
                 urlHealth = row is null || row.UrlStatus == ConsolidatedRow.UrlState.NotConfigured
@@ -1165,6 +1210,15 @@ sealed class ConsolidatedLauncherForm : Form
         }
 
         bool stopped = false;
+
+        if (_terms.ContainsKey(id))
+        {
+            // It runs in the terminal holder: end the program and its tree. The
+            // tab stays with the last screen; the exit message sets the row.
+            bool ended = StopTerminal(id);
+            if (!silent) _statusLabel.Text = ended ? "Stopped 1 process." : "Nothing to stop.";
+            return ended;
+        }
 
         if (_runners.TryGetValue(id, out var runner))
         {
@@ -1270,6 +1324,11 @@ sealed class ConsolidatedLauncherForm : Form
                 // once the process is up (health-gated path handles the rest).
                 if (string.IsNullOrWhiteSpace(s.StatusUrl) && !string.IsNullOrWhiteSpace(s.HomeUrl))
                     MaybeAutoOpenBrowser(s);
+            }
+            else if (_terms.TryGetValue(s.Id, out var term) && term.Running)
+            {
+                row.SetState(ConsolidatedRow.RowState.Running, "Running (terminal tab)", term.Pid, term.StartedAt);
+                running++;
             }
             else if (row.State == ConsolidatedRow.RowState.Exited) exited++;
             row.TickHighlight();   // clear the post-change flash once it elapses
@@ -1383,12 +1442,10 @@ sealed class ConsolidatedLauncherForm : Form
 
         // Snapshot the per-row inputs on the UI thread (so the background sweep
         // never touches _runners / shortcut state directly).
-        var inputs = new List<(string Id, int Port, string WorkDir, bool HasRunner, int RunnerPid)>();
+        var inputs = new List<(string Id, int Port, string WorkDir, bool HasRunner, int RunnerPid, bool OwnTree)>();
         foreach (var s in _shortcuts)
         {
-            bool hasRunner = _runners.TryGetValue(s.Id, out var r) && r.IsRunning;
-            int rpid = hasRunner && r!.Pid is int p ? p : -1;
-            inputs.Add((s.Id, ParsePort(s.StatusUrl), s.WorkingDirectory ?? "", hasRunner, rpid));
+            inputs.Add(ProbeInput(s));
         }
 
         Task.Run(() =>
@@ -1404,6 +1461,21 @@ sealed class ConsolidatedLauncherForm : Form
         });
     }
 
+    /// <summary>What the process sweep needs for one row. A terminal-tab row is
+    /// looked up only inside the process tree the holder started for it — never
+    /// by port or by folder text, so it can never show a foreign process. A
+    /// terminal-tab row that does not run gets no match at all.</summary>
+    private (string Id, int Port, string WorkDir, bool HasRunner, int RunnerPid, bool OwnTree) ProbeInput(Shortcut s)
+    {
+        if (_terms.TryGetValue(s.Id, out var term) && term.Running)
+            return (s.Id, 0, "", true, term.Pid, true);
+        if (RunsInTerminalTab(s))
+            return (s.Id, 0, "", true, -1, true);
+        bool hasRunner = _runners.TryGetValue(s.Id, out var r) && r.IsRunning;
+        int rpid = hasRunner && r!.Pid is int p ? p : -1;
+        return (s.Id, ParsePort(s.StatusUrl), s.WorkingDirectory ?? "", hasRunner, rpid, false);
+    }
+
     /// <summary>Re-probe a single shortcut's process on demand (the per-row ↻
     /// button): refresh its running state, matched-process stats, and — if it has
     /// a Status URL — its health badge, without touching the other rows.</summary>
@@ -1416,9 +1488,9 @@ sealed class ConsolidatedLauncherForm : Form
         int rpid = hasRunner && r!.Pid is int p ? p : -1;
         if (hasRunner) row.SetState(ConsolidatedRow.RowState.Running, "Running", rpid, r!.StartedAt);
 
-        var inputs = new List<(string Id, int Port, string WorkDir, bool HasRunner, int RunnerPid)>
+        var inputs = new List<(string Id, int Port, string WorkDir, bool HasRunner, int RunnerPid, bool OwnTree)>
         {
-            (id, ParsePort(s.StatusUrl), s.WorkingDirectory ?? "", hasRunner, rpid),
+            ProbeInput(s),
         };
         Task.Run(() =>
         {
@@ -1436,7 +1508,7 @@ sealed class ConsolidatedLauncherForm : Form
     /// snapshot for the whole batch, a lazily-fetched WMI command-line map only if
     /// a port match misses, then per-shortcut matching + live info.</summary>
     private static List<ProcResult> ProbeProcesses(
-        List<(string Id, int Port, string WorkDir, bool HasRunner, int RunnerPid)> inputs)
+        List<(string Id, int Port, string WorkDir, bool HasRunner, int RunnerPid, bool OwnTree)> inputs)
     {
         var results = new List<ProcResult>(inputs.Count);
         Dictionary<int, int>? ports = null;
@@ -1448,6 +1520,24 @@ sealed class ConsolidatedLauncherForm : Form
         foreach (var inp in inputs)
         {
             int leafPid = 0;
+
+            // 0) A terminal-tab row: the program inside the tree the holder
+            //    started (the shell wrapper is skipped). No other matching.
+            if (inp.OwnTree)
+            {
+                if (inp.RunnerPid <= 0)
+                {
+                    results.Add(new ProcResult(inp.Id, false, 0, 0, "", 0, default, default, false));
+                    continue;
+                }
+                int main = snap != null ? ProcessProbe.MainOfTree(inp.RunnerPid, snap) : inp.RunnerPid;
+                if (ProcessProbe.TryGetInfo(main, out var own) || ProcessProbe.TryGetInfo(inp.RunnerPid, out own))
+                    results.Add(new ProcResult(inp.Id, true, inp.RunnerPid, own.Pid, own.Name,
+                        own.MemoryBytes, own.StartTimeUtc, own.TotalCpu, false));
+                else
+                    results.Add(new ProcResult(inp.Id, false, 0, 0, "", 0, default, default, false));
+                continue;
+            }
 
             // 1) Port → owning listener PID (most reliable for servers).
             if (inp.Port > 0 && ports != null && ports.TryGetValue(inp.Port, out var pp)) leafPid = pp;
@@ -1528,7 +1618,7 @@ sealed class ConsolidatedLauncherForm : Form
         foreach (var r in results)
         {
             if (!_rowsById.TryGetValue(r.Id, out var row)) continue;
-            bool ours = _runners.TryGetValue(r.Id, out var rn) && rn.IsRunning;
+            bool ours = (_runners.TryGetValue(r.Id, out var rn) && rn.IsRunning) || TerminalRunning(r.Id);
 
             if (!r.Matched)
             {
@@ -1667,6 +1757,7 @@ sealed class ConsolidatedLauncherForm : Form
         foreach (var r in _runners.Values) { try { r.Dispose(); } catch { } }
         _runners.Clear();
         try { _httpClient.Dispose(); } catch { }
+        DisposeTerminals();   // the terminals keep running in the holder
         if (s_open.TryGetValue(_folderPath, out var f) && ReferenceEquals(f, this))
             s_open.Remove(_folderPath);
         base.OnFormClosed(e);

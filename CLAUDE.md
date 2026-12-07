@@ -36,7 +36,7 @@ dotnet publish -c Release src/ProdToy.Win
 
 A changed plugin must raise the version in its `[Plugin(...)]` attribute: the updater skips a plugin whose version is not higher. `check-plugin-versions.ps1` fails the release otherwise.
 
-There are no tests or linting configured.
+Tests: `dotnet test src/ProdToy.Tests`. No linting is configured.
 
 ## Architecture
 
@@ -183,6 +183,20 @@ UI and as `argsSet`/`argVariants` in these tools). Alarm (`AlarmMcpTools.cs`):
 
 Other key files: `Program.cs` (CLI + pipe client), `Plugin/RpcRouter.cs`,
 `Plugin/McpToolRegistry.cs`, `Popup/PopupAppContext.cs` (`RpcPipeServerLoop`).
+
+### Terminal tabs and the terminal holder
+
+- A terminal shortcut has `runsIn` (`log` / `terminalTab` / `outside`); a shortcut without it is `log` (captured, as before). Only the Consolidated Launcher reads it.
+- `src/ProdToy.TermHost` is a second small exe (`ProdToyTermHost.exe`, no window): it owns every pseudo console and is the parent of each program, so terminals outlive the launcher window, an app restart and an update. One per Windows user; named pipe, current user only. It ends by itself after its last terminal.
+- `Protocol/TermProtocol.cs` is compiled into the holder AND the Shortcuts plugin (a linked file). A side skips a frame type it does not know: add types and properties, never change or reuse one.
+- The holder ships inside the Shortcuts plugin (`termhost\`, copied by `CopyTermHost.targets`) but never runs from there: each version is copied to `~/.prod-toy/termhost/<version>/` and started from that folder. Raise `<Version>` in `ProdToy.TermHost.csproj` with every change to the holder.
+- The screen is xterm.js in WebView2 (`Terminal/Assets`, embedded; hashes pinned in `TerminalPage.ThirdParty`). The page only draws and forwards; which bytes a key becomes is decided in C# (`TerminalLogic.cs`) so it is unit-tested.
+- Terminal text is never written to a file or a log: the holder keeps about 1 MB per terminal in memory to repaint a viewer that attaches later.
+- Third-party parts and their licences: `THIRD-PARTY-NOTICES.md`.
+
+### Tests
+
+`dotnet test src/ProdToy.Tests` (xunit). The holder is tested as a real process without a window (`TermHostTests`); the WebView2 screen cannot be tested that way.
 
 ### Execution Flow
 

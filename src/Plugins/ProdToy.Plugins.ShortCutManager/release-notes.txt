@@ -1,3 +1,17 @@
+Terminal tabs in the Consolidated Launcher
+  - A terminal shortcut has a new "Runs in" choice (Command && Terminal page): Log (captured lines, as before), Terminal tab, or Outside window. A shortcut saved earlier stays on Log until you switch it.
+  - Terminal tab: Run opens a real terminal in a tab on the right side, beside the browser tabs, with the shortcut's folder, set-up steps, command and arguments. Colours, typing, arrow keys, Esc, Ctrl+C, Shift+Enter (a new line), copy and paste, mouse-wheel scroll back; the size follows the pane. It can sit in a split beside a browser pane.
+  - Font and colours come from the shortcut's Windows Terminal profile and its colour scheme; without one, from the app theme.
+  - Run on a shortcut that already runs focuses its tab. Stop ends the program and everything it started; the tab keeps the last screen with "ended, exit code N" and a Run again button. The × on the tab asks first, then ends it. "Pop out" ends it inside and starts it in its own window.
+  - The row shows the real pid, memory and uptime of the program it started.
+  - The programs run in a small background process (the terminal holder), so they keep running when the launcher window is closed, when the app restarts and when it updates. Opening the launcher again brings the tabs back with the current screen. "Terminals ▾" lists what runs in the holder, also without an open tab, with Open and End.
+  - The holder ends by itself after its last terminal ended. After a PC restart the programs are gone and Run starts them again; nothing restarts by itself.
+  - What a terminal shows is never written to a log file. The launcher's logs tool answers one line for such a shortcut.
+  - A dropped file is typed in as its path. With only a picture on the clipboard, Ctrl+V hands the key to the program so it can read the picture itself.
+  - The Doctor page shows the holder: running or not, and how many terminals.
+  - Uses xterm.js and Microsoft's console host package (both MIT), shipped inside the plugin; nothing is loaded from the internet. See THIRD-PARTY-NOTICES.md.
+Argument sets
+  - A shortcut can hold named argument sets beside its default arguments (Sets… next to the args box, with Clone). The Shortcuts list and the Consolidated Launcher offer them in an "Args ▾" picker, which replaces "Run as ▾".
 Claude CLI options in the shortcut editor
   - The chip row under a Claude shortcut's args now starts with --permission-mode auto (in place of --dangerously-skip-permissions), then --continue, --resume, -p, --model fable / opus / sonnet and /rename <name>. Each chip shows the option's help text as a tooltip.
   - A new ⋯ chip (or a right-click on the chip row) opens a menu with every Claude CLI option, grouped as Permissions, Session, Model, Tools, Output and Other. A ✓ marks the options already in the args; hovering an item shows its help text.
