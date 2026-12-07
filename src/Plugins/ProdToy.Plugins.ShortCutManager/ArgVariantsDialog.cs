@@ -382,8 +382,9 @@ class ArgVariantEditDialog : Form
     /// token in the args box; "/rename &lt;name&gt;" inserts the shortcut's name.</summary>
     private void BuildChips(LaunchProfile profile)
     {
-        foreach (var token in profile.SuggestedTokens)
+        foreach (var option in profile.SuggestedTokens)
         {
+            string token = option.Label;
             var chip = new RoundedButton
             {
                 Text = token,

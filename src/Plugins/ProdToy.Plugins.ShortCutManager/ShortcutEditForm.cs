@@ -27,6 +27,7 @@ class ShortcutEditForm : Form
     private readonly RoundedButton _argSetsBtn;
     private List<ArgVariant> _argVariants = new();
     private readonly ComboBox _launcherCombo;
+    private readonly ComboBox _runsInCombo;
     private readonly ComboBox _windowTargetCombo;
     private readonly TextBox _tabGroupBox;
     private readonly TextBox _titleBox;
@@ -428,6 +429,16 @@ class ShortcutEditForm : Form
         };
 
         y = AddSection("TERMINAL", y);
+
+        // Where the Consolidated Launcher runs it. Every other launch surface
+        // (this list, desktop links, Explorer menu) always opens outside.
+        AddLabel("Runs in", pad, y);
+        _runsInCombo = MakeCombo(inputX, y, 320);
+        _runsInCombo.Items.Add("Log (captured lines, bottom tab)");
+        _runsInCombo.Items.Add("Terminal tab (inside the launcher)");
+        _runsInCombo.Items.Add("Outside window");
+        _runsInCombo.SelectedIndex = RunsInToIndex(existing?.RunsIn ?? RunsIn.Log);
+        y += 34;
 
         AddLabel("Launcher", pad, y);
         _launcherCombo = MakeCombo(inputX, y, 200);
@@ -1160,6 +1171,7 @@ class ShortcutEditForm : Form
             WorkingDirectory = _dirBox.Text.Trim(),
             Args = _argsBox.Text.Trim(),
             ArgVariants = _argVariants,
+            RunsIn = RunsInFromIndex(_runsInCombo.SelectedIndex),
             SetupSteps = _setupStepsBox.Text,
             Shell = _shellCombo.SelectedIndex == 1 ? LaunchShell.PowerShell : LaunchShell.Cmd,
             WtProfile = _profileCombo.Text.Trim(),
@@ -1567,6 +1579,22 @@ class ShortcutEditForm : Form
             if (!IsDisposed) UseWaitCursor = false;
         }
     }
+
+    /// <summary>The "Runs in" combo's row for a value, and back. Kept as two
+    /// small functions so the order of the combo is tested without a form.</summary>
+    internal static int RunsInToIndex(RunsIn value) => value switch
+    {
+        RunsIn.TerminalTab => 1,
+        RunsIn.Outside => 2,
+        _ => 0,
+    };
+
+    internal static RunsIn RunsInFromIndex(int index) => index switch
+    {
+        1 => RunsIn.TerminalTab,
+        2 => RunsIn.Outside,
+        _ => RunsIn.Log,
+    };
 
     // internal: shared with ArgVariantEditDialog so its chips behave identically.
     internal static readonly System.Text.RegularExpressions.Regex _renameRx =

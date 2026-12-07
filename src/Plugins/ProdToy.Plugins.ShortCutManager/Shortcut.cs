@@ -38,6 +38,25 @@ enum WtWindowTarget
 }
 
 /// <summary>
+/// Where a terminal-kind shortcut runs when it is started from the
+/// Consolidated Launcher:
+///   <see cref="Log"/> → captured, its lines go to the bottom log tab (the
+///   historical behavior, and what a shortcut saved before this field gets).
+///   <see cref="TerminalTab"/> → a real terminal in a tab on the right side,
+///   kept alive by the terminal holder process.
+///   <see cref="Outside"/> → its own window (Windows Terminal / cmd), as the
+///   Shortcuts list starts it.
+/// Other launch surfaces (Shortcuts list, desktop links, Explorer menu) ignore
+/// it and always open outside.
+/// </summary>
+enum RunsIn
+{
+    Log,
+    TerminalTab,
+    Outside,
+}
+
+/// <summary>
 /// One named alternate argument set for a shortcut. The shortcut's own
 /// <see cref="Shortcut.Args"/> is always the default; these are extra choices
 /// offered by the launch-options pickers (Shortcuts row "▾", Consolidated
@@ -50,6 +69,37 @@ sealed record ArgVariant
 
     [JsonPropertyName("args")]
     public string Args { get; init; } = "";
+}
+
+/// <summary>Reads / writes <see cref="RunsIn"/> as a word ("log", "terminalTab",
+/// "outside"). Anything else — a number, a word from a newer version — reads as
+/// <see cref="RunsIn.Log"/> so one odd value never empties the whole list.</summary>
+sealed class RunsInJsonConverter : JsonConverter<RunsIn>
+{
+    public override RunsIn Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (reader.TokenType == System.Text.Json.JsonTokenType.String)
+            return Parse(reader.GetString());
+        reader.Skip();
+        return RunsIn.Log;
+    }
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, RunsIn value, System.Text.Json.JsonSerializerOptions options)
+        => writer.WriteStringValue(ToWord(value));
+
+    internal static RunsIn Parse(string? word) => (word ?? "").Trim().ToLowerInvariant() switch
+    {
+        "terminaltab" => RunsIn.TerminalTab,
+        "outside" => RunsIn.Outside,
+        _ => RunsIn.Log,
+    };
+
+    internal static string ToWord(RunsIn value) => value switch
+    {
+        RunsIn.TerminalTab => "terminalTab",
+        RunsIn.Outside => "outside",
+        _ => "log",
+    };
 }
 
 /// <summary>
@@ -184,6 +234,15 @@ sealed record Shortcut
     /// </summary>
     [JsonPropertyName("argVariants")]
     public List<ArgVariant> ArgVariants { get; init; } = new();
+
+    /// <summary>
+    /// Where the Consolidated Launcher runs this shortcut. Stored as text;
+    /// JSON without the field (or with an unknown word) loads as
+    /// <see cref="RunsIn.Log"/>, the behavior before the field existed.
+    /// </summary>
+    [JsonPropertyName("runsIn")]
+    [JsonConverter(typeof(RunsInJsonConverter))]
+    public RunsIn RunsIn { get; init; } = RunsIn.Log;
 
     /// <summary>
     /// When true, the plugin registers a Windows Explorer right-click verb
